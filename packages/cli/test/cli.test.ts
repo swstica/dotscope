@@ -192,4 +192,25 @@ describe("dotscope CLI", () => {
     expect(out).not.toContain("\x1b[");
     expect(out).toContain("FAKE_ISSUER");
   });
+
+  it("strips terminal escape sequences injected via connection-string query username in fixSteps", () => {
+    const dir = createTempDir();
+    // Percent-encoded OSC 52 clipboard sequence in query `user` param
+    const evilDbUrl =
+      "postgres://db.example.com:5432/prod?user=%1B%5D52%3Bc%3BdGVzdA%3D%3D%07admin&password=SuperSecretValue999";
+    writeFileSync(join(dir, ".env"), `DATABASE_URL=${evilDbUrl}\n`, "utf8");
+
+    let out = "";
+    runCli(["--no-color", ".env"], {
+      cwd: dir,
+      stdout: (s) => (out += s),
+      stderr: () => {},
+      isTTY: false,
+      nowMs: FIXED_NOW_MS,
+      scannedAt: FIXED_SCANNED_AT,
+    });
+    expect(out).not.toContain("\x1b");
+    expect(out).not.toContain("\x07");
+    expect(out).not.toContain("SuperSecretValue999");
+  });
 });

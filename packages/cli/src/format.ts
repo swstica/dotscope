@@ -123,15 +123,15 @@ function renderFindingDetail(f: Finding, index: number, color: boolean): string 
   if (f.fixSteps.length > 0) {
     lines.push("   Fix:");
     f.fixSteps.forEach((step, idx) => {
-      lines.push(`     ${idx + 1}. ${step}`);
+      lines.push(`     ${idx + 1}. ${sanitizeTerminal(step)}`);
     });
   }
 
   if (f.createKeyUrl || f.revokeKeyUrl) {
     const links: string[] = [];
-    if (f.createKeyUrl) links.push(`Create: ${f.createKeyUrl}`);
+    if (f.createKeyUrl) links.push(`Create: ${sanitizeTerminal(f.createKeyUrl)}`);
     if (f.revokeKeyUrl && f.revokeKeyUrl !== f.createKeyUrl) {
-      links.push(`Revoke: ${f.revokeKeyUrl}`);
+      links.push(`Revoke: ${sanitizeTerminal(f.revokeKeyUrl)}`);
     }
     lines.push(`   Links:     ${links.join("  |  ")}`);
   }
