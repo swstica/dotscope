@@ -1,6 +1,6 @@
 # dotscope
 
-Local `.env` blast-radius checker CLI that inspects secrets **100% offline** and suggests the smallest safe scope for every key.
+Local `.env` blast-radius checker CLI that inspects secrets **offline by default** and suggests the smallest safe scope for every key.
 
 - **Offline by default:** zero network requests, zero telemetry, zero runtime dependencies.
 - **Never prints raw secrets:** every finding shows a redacted fingerprint (for example `sk_live_…4f2a`).
@@ -36,10 +36,25 @@ npx dotscope --fail-on medium .env
 | Flag | Description | Default |
 | --- | --- | --- |
 | `--json` | Output structured JSON report | `false` |
+| `--live` | Opt in to read-only scope checks with supported providers | `false` |
 | `--fail-on <level>` | Threshold for exit code `1` (`info`, `low`, `medium`, `high`, `critical`, `none`) | `high` |
 | `--no-color` | Disable ANSI colors in terminal output | auto (`NO_COLOR` respected) |
 | `-h, --help` | Show help message | — |
 | `-v, --version` | Print CLI version | — |
+
+### Live scope checks
+
+Run `npx dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so `--json` still emits only JSON on stdout.
+
+| Provider | Read-only request | What it verifies |
+| --- | --- | --- |
+| GitHub | `GET https://api.github.com/user` | Token access and reported OAuth scopes; fine-grained repository permissions are not available here |
+| AWS | `POST https://sts.amazonaws.com/` (`GetCallerIdentity`) | Account and principal ARN, not IAM policies |
+| Stripe | `GET https://api.stripe.com/v1/account` | Account and key mode; restricted-key permissions are not available |
+| Slack | `POST https://slack.com/api/auth.test` | Workspace, user or bot, and OAuth scopes when reported |
+| OpenAI | `GET https://api.openai.com/v1/models` | Key access to the models endpoint, not other permissions |
+
+AWS checks require one unambiguous access key ID and secret pair in the same file; temporary credentials also require `AWS_SESSION_TOKEN` in that file. No ambient AWS credentials are used. Stripe publishable keys and providers without a live adapter are not sent. Checks are sequential and spaced at least 250 ms apart, with a five-second request timeout, no redirects, and no retries. A failed check is reported as not verified, not as proof the key is invalid; live results do not change offline severity or exit-code rules.
 
 ## What It Detects (v0.1)
 
@@ -69,7 +84,7 @@ Tools like **gitleaks** and **trufflehog** find secrets leaked into git commits 
 ```text
 packages/
   core/   @dotscope/core — zero-dep, environment-agnostic parser, rules & analyzers
-  cli/    dotscope       — zero-dep Node CLI (table + JSON + exit codes)
+  cli/    dotscope       — zero-dep Node CLI (table + JSON + exit codes + opt-in live checks)
 docs/
   THREAT_MODEL.md
 ```
