@@ -16,7 +16,8 @@
 
 ### 2. Secret Redaction
 - **Threat:** Accidental exposure of raw secrets in terminal scrollback, CI logs, JSON reports, or error stack traces.
-- **Control:** All report fields pass through `redactSecret()`, emitting only a short non-sensitive fingerprint (e.g., `sk_live_…4f2a` or `****` for short values). Connection strings redact embedded passwords before inclusion in any finding. Raw secret values are never written to disk or stdout/stderr.
+- **Control:** Findings display a redacted value, such as a short fingerprint (`sk_live_…4f2a`) or a mask (`****`). For connection strings, redaction masks passwords in URL userinfo and supported password query parameters.
+- JSON reports retain diagnostic metadata, including file and variable names, selected decoded JWT claims (role, scope, issuer, audience, and expiration), and database host, username, and database name. This metadata can still identify users or internal systems. Review reports before sharing them or retaining them in CI logs.
 - Live checks report only selected response fields, suppress reflected request credentials, and do not print provider error bodies or exception details.
 
 ### 3. Regular Expression Denial of Service (ReDoS)

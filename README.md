@@ -9,7 +9,7 @@ Local `.env` secret impact checker CLI that inspects secrets **offline by defaul
 
 ## Quick Start
 
-With Node.js 20 or later, run directly from GitHub without cloning:
+With Node.js 22.12 or later, run directly from GitHub without cloning:
 
 ```bash
 # Inspect .env* files in the current directory
@@ -70,7 +70,7 @@ AWS checks require one unambiguous access key ID and secret pair in the same fil
 | **OpenAI** | `sk-admin-` (Critical), `sk-proj-` / `sk-svcacct-` / legacy `sk-` (High) |
 | **Anthropic** | `sk-ant-admin*` (Critical), `sk-ant-api*` (High) |
 | **Supabase** | `service_role` JWT & `sb_secret_` (Critical), `anon` JWT & `sb_publishable_` (Info / publishable) |
-| **Google / Firebase** | `AIza…` API keys (Medium) |
+| **Google / Firebase** | `AIza…` API keys (Medium); Firebase Web API keys under names containing `FIREBASE` (Info / publishable) |
 | **Slack** | `xoxp-` user token (High), `xoxb-` bot token & `xapp-` app token (Medium) |
 | **Twilio** | `AC…` Account SID, `SK…` API Key SID, paired with `TWILIO_AUTH_TOKEN` (High) |
 | **SendGrid** | `SG.…` API keys (High) |
