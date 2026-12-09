@@ -4,7 +4,7 @@ Thank you for helping make `.env` secret impact analysis safer and more accurate
 
 ## Local Development
 
-Requirements: Node.js 20+ and npm 10+.
+Requirements: Node.js 22.12+ and npm 10+.
 
 ```bash
 npm install
