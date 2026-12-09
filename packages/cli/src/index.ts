@@ -21,7 +21,7 @@ export interface CliIO {
   scannedAt?: string;
 }
 
-const HELP_TEXT = `dotscope v${CORE_VERSION} — .env blast-radius checker (offline by default)
+const HELP_TEXT = `dotscope v${CORE_VERSION} — .env secret impact checker (offline by default)
 
 Usage:
   dotscope [options] [files...]
