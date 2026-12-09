@@ -1,0 +1,24 @@
+{
+  "name": "dotscope-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@dotscope/core && npm run build --workspace=dotscope",
+    "typecheck": "npm run typecheck --workspace=@dotscope/core && npm run typecheck --workspace=dotscope",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run build && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}
