@@ -206,7 +206,7 @@ export function analyzeConnectionString(
     severity = "high";
   }
 
-  const blastRadius = meta.isSuperuser
+  const impact = meta.isSuperuser
     ? `Direct ${provider} connection with superuser credentials ("${meta.username}"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.`
     : `Direct ${provider} connection string with embedded password${meta.host ? ` for ${meta.host}` : ""}. Grants direct read/write access to the database or cache.`;
 
@@ -230,7 +230,7 @@ export function analyzeConnectionString(
     confidence: "certain",
     secretClass: "secret",
     publicExposure: false,
-    blastRadius,
+    impact,
     smallestSafeScope,
     fixSteps: [
       `Create a dedicated least-privilege ${provider} user for this application (avoid "${meta.username ?? "admin"}").`,

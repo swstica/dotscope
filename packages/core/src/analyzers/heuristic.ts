@@ -84,7 +84,7 @@ export function analyzeHeuristic(entry: EnvEntry, file?: string): Finding | null
     confidence: "likely",
     secretClass: "secret",
     publicExposure: false,
-    blastRadius:
+    impact:
       "Unrecognized credential with secret-like variable name and high entropy. If leaked, it could grant unauthorized access to whichever service consumes it.",
     smallestSafeScope:
       "Confirm which service uses this secret, scope it to minimum required permissions, and keep it out of client bundles and git history.",

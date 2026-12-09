@@ -54,7 +54,7 @@ export interface ProviderRule {
   confidence: Confidence;
   secretClass: SecretClass;
   scopeReadableOffline: boolean;
-  blastRadius: string;
+  impact: string;
   smallestSafeScope: string;
   fixSteps: string[];
   createKeyUrl: string;
@@ -102,7 +102,7 @@ export interface Finding {
   secretClass: SecretClass;
   publicExposure: boolean;
   publicPrefix?: string;
-  blastRadius: string;
+  impact: string;
   smallestSafeScope: string;
   fixSteps: string[];
   createKeyUrl?: string;

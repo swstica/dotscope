@@ -111,7 +111,7 @@ function renderFindingDetail(f: Finding, index: number, color: boolean): string 
   const lines: string[] = [
     paint(title, ANSI.bold, color),
     `   Location:  ${location}  |  Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`,
-    `   Blast:     ${sanitizeTerminal(f.blastRadius)}`,
+    `   Blast:     ${sanitizeTerminal(f.impact)}`,
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`,
   ];
 
