@@ -38,7 +38,12 @@ function decodeBase64UrlToString(segment: string): string | null {
   }
 }
 
-export function decodeJwt(token: string, nowMs = Date.now()): JwtMetadata | null {
+interface InternalDecodedJwt {
+  meta: JwtMetadata;
+  hasSupabaseRef: boolean;
+}
+
+function decodeJwtInternal(token: string, nowMs = Date.now()): InternalDecodedJwt | null {
   const parts = token.trim().split(".");
   if (parts.length !== 3) {
     return null;
@@ -107,18 +112,23 @@ export function decodeJwt(token: string, nowMs = Date.now()): JwtMetadata | null
         : undefined;
 
   return {
-    header: h,
-    payload: p,
-    alg: typeof h.alg === "string" ? h.alg : undefined,
-    role,
-    scope,
-    iss,
-    aud,
-    exp,
-    isExpired,
-    expiresFarFuture,
-    missingExp,
+    meta: {
+      alg: typeof h.alg === "string" ? h.alg : undefined,
+      role,
+      scope,
+      iss,
+      aud,
+      exp,
+      isExpired,
+      expiresFarFuture,
+      missingExp,
+    },
+    hasSupabaseRef: typeof p.ref === "string",
   };
+}
+
+export function decodeJwt(token: string, nowMs = Date.now()): JwtMetadata | null {
+  return decodeJwtInternal(token, nowMs)?.meta ?? null;
 }
 
 export function analyzeJwt(
@@ -126,15 +136,16 @@ export function analyzeJwt(
   file?: string,
   nowMs = Date.now()
 ): Finding | null {
-  const jwt = decodeJwt(entry.value, nowMs);
-  if (!jwt) {
+  const decoded = decodeJwtInternal(entry.value, nowMs);
+  if (!decoded) {
     return null;
   }
+  const jwt = decoded.meta;
 
   const isSupabase =
     jwt.iss === "supabase" ||
     (jwt.iss?.toLowerCase().includes("supabase") ?? false) ||
-    (typeof jwt.payload.ref === "string" &&
+    (decoded.hasSupabaseRef &&
       (jwt.role === "service_role" || jwt.role === "anon"));
 
   if (isSupabase && jwt.role === "service_role") {

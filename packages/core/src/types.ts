@@ -66,8 +66,6 @@ export interface ProviderRule {
 }
 
 export interface JwtMetadata {
-  header: Record<string, unknown>;
-  payload: Record<string, unknown>;
   alg?: string;
   role?: string;
   scope?: string;
