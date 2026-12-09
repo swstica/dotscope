@@ -33,6 +33,50 @@ const KNOWN_PREFIXES = [
   "sk-",
 ];
 
+const SENSITIVE_QUERY_PARAM =
+  /(^|[?&])(password|sslpassword|pass|passphrase|pwd|secret|token|access_token)=([^&#]*)/gi;
+
+function redactConnectionString(trimmed: string): string | null {
+  const protoMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.+)$/);
+  if (!protoMatch) {
+    return null;
+  }
+  const [, proto, remainder] = protoMatch;
+  if (!proto || !remainder) return null;
+
+  // Separate authority from path/query/hash
+  const pathStart = remainder.search(/[/?#]/);
+  const authority = pathStart === -1 ? remainder : remainder.slice(0, pathStart);
+  const tail = pathStart === -1 ? "" : remainder.slice(pathStart);
+
+  let changed = false;
+  let redactedAuthority = authority;
+  const atIdx = authority.lastIndexOf("@");
+  if (atIdx !== -1) {
+    const userinfo = authority.slice(0, atIdx);
+    const hosts = authority.slice(atIdx + 1);
+    const colonIdx = userinfo.indexOf(":");
+    if (colonIdx !== -1) {
+      const user = userinfo.slice(0, colonIdx);
+      redactedAuthority = `${user}:****@${hosts}`;
+      changed = true;
+    }
+  }
+
+  const redactedTail = tail.replace(
+    SENSITIVE_QUERY_PARAM,
+    (_match, sep: string, key: string) => {
+      changed = true;
+      return `${sep}${key}=****`;
+    }
+  );
+
+  if (!changed) {
+    return null;
+  }
+  return `${proto}${redactedAuthority}${redactedTail}`;
+}
+
 /**
  * Redact a secret value into a safe fingerprint that never exposes the full credential.
  */
@@ -48,14 +92,10 @@ export function redactSecret(value: string): string {
     return `-----BEGIN ${pemMatch[1]}----- [redacted]`;
   }
 
-  // Connection string with credentials (protocol://user:pass@host...)
-  // Match greedily up to the last '@' in the authority so passwords containing '@' are fully redacted.
-  const connMatch = trimmed.match(
-    /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^:@/\s]+):(\S+)@([^/@\s]+.*)$/
-  );
-  if (connMatch) {
-    const [, proto, user, , rest] = connMatch;
-    return `${proto}${user}:****@${rest}`;
+  // Connection string with credentials (userinfo password and/or sensitive query params)
+  const redactedConn = redactConnectionString(trimmed);
+  if (redactedConn) {
+    return redactedConn;
   }
 
   // Known provider prefix

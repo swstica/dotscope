@@ -28,6 +28,8 @@ const SUPERUSER_NAMES = new Set([
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"]);
 
+const PASSWORD_QUERY_KEYS = new Set(["password", "sslpassword", "pwd"]);
+
 const PROTOCOL_DISPLAY: Record<string, string> = {
   postgres: "PostgreSQL",
   postgresql: "PostgreSQL",
@@ -42,6 +44,50 @@ const PROTOCOL_DISPLAY: Record<string, string> = {
   mssql: "SQL Server",
 };
 
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function stripIpv6Brackets(host: string): string {
+  return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+}
+
+function parseHostEntry(rawHost: string): { host: string; port?: string } {
+  if (rawHost.startsWith("[")) {
+    const closeIdx = rawHost.indexOf("]");
+    if (closeIdx !== -1) {
+      const host = rawHost.slice(1, closeIdx);
+      const rest = rawHost.slice(closeIdx + 1);
+      const port = rest.startsWith(":") ? rest.slice(1) || undefined : undefined;
+      return { host, port };
+    }
+  }
+  const colonIdx = rawHost.lastIndexOf(":");
+  if (colonIdx !== -1 && rawHost.indexOf(":") === colonIdx) {
+    return {
+      host: rawHost.slice(0, colonIdx),
+      port: rawHost.slice(colonIdx + 1) || undefined,
+    };
+  }
+  return { host: rawHost };
+}
+
+function isLocalHostSpec(hostSpec: string): boolean {
+  const parts = hostSpec
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  return parts.every((part) => {
+    const { host } = parseHostEntry(part);
+    return LOCAL_HOSTS.has(stripIpv6Brackets(host).toLowerCase());
+  });
+}
+
 export function parseConnectionString(value: string): ConnectionStringMetadata | null {
   const trimmed = value.trim();
   const protoMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//);
@@ -54,20 +100,74 @@ export function parseConnectionString(value: string): ConnectionStringMetadata |
     return null;
   }
 
-  // Parse using standard URL by normalizing custom scheme to http://
-  const normalized = `http://${trimmed.slice(protoMatch[0].length)}`;
-  let parsed: URL;
-  try {
-    parsed = new URL(normalized);
-  } catch {
+  const remainder = trimmed.slice(protoMatch[0].length);
+  if (remainder.length === 0) {
     return null;
   }
 
-  const username = parsed.username ? decodeURIComponent(parsed.username) : undefined;
-  const hasPassword = parsed.password.length > 0;
-  const host = parsed.hostname || undefined;
-  const port = parsed.port || undefined;
-  const database = parsed.pathname.replace(/^\/+/, "") || undefined;
+  // Split authority, path, and query manually so multi-host URLs
+  // (e.g. mongodb://u:p@h1:27017,h2:27017/db) and malformed percent escapes never fail.
+  const hashIdx = remainder.indexOf("#");
+  const withoutHash = hashIdx === -1 ? remainder : remainder.slice(0, hashIdx);
+  const queryIdx = withoutHash.indexOf("?");
+  const queryStr = queryIdx === -1 ? "" : withoutHash.slice(queryIdx + 1);
+  const beforeQuery = queryIdx === -1 ? withoutHash : withoutHash.slice(0, queryIdx);
+  const slashIdx = beforeQuery.indexOf("/");
+  const authority = slashIdx === -1 ? beforeQuery : beforeQuery.slice(0, slashIdx);
+  const database =
+    slashIdx === -1 ? undefined : beforeQuery.slice(slashIdx + 1).replace(/^\/+/, "") || undefined;
+
+  let username: string | undefined;
+  let hasUserinfoPassword = false;
+  let hostPart = authority;
+
+  const atIdx = authority.lastIndexOf("@");
+  if (atIdx !== -1) {
+    const userinfo = authority.slice(0, atIdx);
+    hostPart = authority.slice(atIdx + 1);
+    const colonIdx = userinfo.indexOf(":");
+    if (colonIdx !== -1) {
+      const rawUser = userinfo.slice(0, colonIdx);
+      const rawPass = userinfo.slice(colonIdx + 1);
+      username = rawUser ? safeDecodeURIComponent(rawUser) : undefined;
+      hasUserinfoPassword = rawPass.length > 0;
+    } else if (userinfo.length > 0) {
+      username = safeDecodeURIComponent(userinfo);
+    }
+  }
+
+  let hasQueryPassword = false;
+  if (queryStr.length > 0) {
+    const params = new URLSearchParams(queryStr);
+    for (const [k, v] of params.entries()) {
+      const lower = k.toLowerCase();
+      if (PASSWORD_QUERY_KEYS.has(lower) && v.length > 0) {
+        hasQueryPassword = true;
+      }
+      if (!username && (lower === "user" || lower === "username") && v.length > 0) {
+        username = v;
+      }
+    }
+  }
+
+  if (hostPart.length === 0) {
+    return null;
+  }
+
+  const hostEntries = hostPart
+    .split(",")
+    .map((h) => h.trim())
+    .filter(Boolean);
+  const firstParsed = hostEntries[0] ? parseHostEntry(hostEntries[0]) : undefined;
+  const host =
+    hostEntries.length > 1
+      ? hostPart
+      : firstParsed?.host
+        ? stripIpv6Brackets(firstParsed.host)
+        : undefined;
+  const port = hostEntries.length === 1 ? firstParsed?.port : undefined;
+
+  const hasPassword = hasUserinfoPassword || hasQueryPassword;
   const isSuperuser =
     username !== undefined && SUPERUSER_NAMES.has(username.toLowerCase());
 
@@ -92,7 +192,7 @@ export function analyzeConnectionString(
   }
 
   const provider = PROTOCOL_DISPLAY[meta.protocol] ?? "Database";
-  const isLocal = meta.host !== undefined && LOCAL_HOSTS.has(meta.host.toLowerCase());
+  const isLocal = meta.host !== undefined && isLocalHostSpec(meta.host);
   const notes: string[] = [];
 
   let severity: Severity;
