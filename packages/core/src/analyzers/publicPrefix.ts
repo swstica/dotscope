@@ -24,8 +24,11 @@ export function getPublicPrefix(variableName: string): string | undefined {
   return undefined;
 }
 
-export function applyPublicPrefixCheck(finding: Finding): Finding {
-  const matchedPrefix = finding.variables
+export function applyPublicPrefixCheck(
+  finding: Finding,
+  checkedVariables: readonly string[] = finding.variables
+): Finding {
+  const matchedPrefix = checkedVariables
     .map((v) => getPublicPrefix(v))
     .find((p): p is string => p !== undefined);
 

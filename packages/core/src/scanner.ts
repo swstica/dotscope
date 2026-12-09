@@ -79,9 +79,14 @@ interface TaggedFinding {
   pairRole?: "id" | "secret";
 }
 
-function mergePairedFindings(items: TaggedFinding[]): Finding[] {
+interface MergedFinding {
+  finding: Finding;
+  secretVariables: string[];
+}
+
+function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
   const consumed = new Set<number>();
-  const merged: Finding[] = [];
+  const merged: MergedFinding[] = [];
 
   for (let i = 0; i < items.length; i++) {
     if (consumed.has(i)) continue;
@@ -120,27 +125,38 @@ function mergePairedFindings(items: TaggedFinding[]): Finding[] {
           `Paired credentials found on lines ${idItem.finding.line} and ${secretItem.finding.line}.`,
         ];
 
+        const secretVariables = [
+          ...(idItem.finding.secretClass === "secret" ? idItem.finding.variables : []),
+          ...(secretItem.finding.secretClass === "secret" ? secretItem.finding.variables : []),
+        ];
+
         merged.push({
-          ...base,
-          variable: `${idItem.finding.variable} + ${secretItem.finding.variable}`,
-          variables: [...idItem.finding.variables, ...secretItem.finding.variables],
-          line: Math.min(idItem.finding.line, secretItem.finding.line),
-          redactedValue: `${idItem.finding.redactedValue} + ${secretItem.finding.redactedValue}`,
-          severity: higherSeverity,
-          baseSeverity: higherSeverity,
-          confidence:
-            idItem.finding.confidence === "certain" || secretItem.finding.confidence === "certain"
-              ? "certain"
-              : "likely",
-          secretClass: "secret",
-          notes,
+          finding: {
+            ...base,
+            variable: `${idItem.finding.variable} + ${secretItem.finding.variable}`,
+            variables: [...idItem.finding.variables, ...secretItem.finding.variables],
+            line: Math.min(idItem.finding.line, secretItem.finding.line),
+            redactedValue: `${idItem.finding.redactedValue} + ${secretItem.finding.redactedValue}`,
+            severity: higherSeverity,
+            baseSeverity: higherSeverity,
+            confidence:
+              idItem.finding.confidence === "certain" || secretItem.finding.confidence === "certain"
+                ? "certain"
+                : "likely",
+            secretClass: "secret",
+            notes,
+          },
+          secretVariables,
         });
         continue;
       }
     }
 
     consumed.add(i);
-    merged.push(current.finding);
+    merged.push({
+      finding: current.finding,
+      secretVariables: current.finding.variables,
+    });
   }
 
   return merged;
@@ -233,7 +249,9 @@ export function scanFiles(
 
   const paired = mergePairedFindings(allTagged);
   const findings = paired
-    .map((f) => applyPublicPrefixCheck(f))
+    .map(({ finding, secretVariables }) =>
+      applyPublicPrefixCheck(finding, secretVariables)
+    )
     .sort((a, b) => {
       const sevDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
       if (sevDiff !== 0) return sevDiff;

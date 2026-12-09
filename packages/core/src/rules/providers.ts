@@ -476,6 +476,30 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
 
   // 7. Firebase / Google
   {
+    id: "firebase-web-api-key",
+    provider: "Firebase",
+    keyType: "Firebase Web API key (AIza)",
+    pattern: /^AIza[0-9A-Za-z_-]{35}$/,
+    keyNamePattern: /FIREBASE/i,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: false,
+    blastRadius:
+      "Firebase Web API keys are intentionally public project identifiers used by client SDKs. Security is enforced by Firebase Security Rules, App Check, and GCP API restrictions rather than keeping this key secret.",
+    smallestSafeScope:
+      "Safe in public frontend env vars; restrict this key in Google Cloud Console to Firebase APIs + your production HTTP referrers and enforce Firestore/Storage Security Rules.",
+    fixSteps: [
+      "Verify Firestore, Realtime Database, and Storage Security Rules deny unauthorized reads/writes.",
+      "Restrict this key in Google Cloud Console -> APIs & Services -> Credentials to only Firebase APIs and your production domains.",
+      "Enable Firebase App Check to reduce abuse from non-app clients.",
+    ],
+    createKeyUrl: "https://console.firebase.google.com/",
+    revokeKeyUrl: "https://console.cloud.google.com/apis/credentials",
+    docUrl: "https://firebase.google.com/docs/projects/api-keys",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
     id: "google-api-key",
     provider: "Google / Firebase",
     keyType: "Google API key (AIza)",
@@ -617,8 +641,6 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     revokeKeyUrl: "https://console.twilio.com/us1/account/keys-credentials/api-keys",
     docUrl: "https://www.twilio.com/docs/iam/api-keys/restricted-api-keys",
     lastVerified: LAST_VERIFIED,
-    pairGroup: "twilio",
-    pairRole: "id",
   },
   {
     id: "twilio-auth-token",
