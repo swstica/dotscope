@@ -1,6 +1,7 @@
 import type { EnvEntry, ParseResult, ParseWarning, QuoteStyle } from "./types.js";
 
 const KEY_REGEX = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+const MAX_INTERPOLATED_LENGTH = 65_536;
 
 function stripBom(input: string): string {
   return input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
@@ -50,14 +51,9 @@ function unescapeDoubleQuoted(raw: string): string {
 }
 
 function stripInlineComment(raw: string): string {
-  // Leading # means empty value + comment
-  if (raw.startsWith("#")) {
-    return "";
-  }
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] === "#" && i > 0 && /\s/.test(raw[i - 1] ?? "")) {
-      return raw.slice(0, i).trimEnd();
-    }
+  const hashIdx = raw.indexOf("#");
+  if (hashIdx !== -1) {
+    return raw.slice(0, hashIdx).trimEnd();
   }
   return raw.trimEnd();
 }
@@ -67,13 +63,25 @@ function interpolateValue(
   envMap: Map<string, string>,
   visiting: Set<string>,
   refs: Set<string>
-): string {
+): { value: string; truncated: boolean } {
   // Replace ${VAR}, ${VAR:-default}, ${VAR-default}, and $VAR (unless escaped with \$)
   let out = "";
+  let truncated = false;
   let i = 0;
+
+  const append = (chunk: string): boolean => {
+    if (out.length + chunk.length > MAX_INTERPOLATED_LENGTH) {
+      out += chunk.slice(0, Math.max(0, MAX_INTERPOLATED_LENGTH - out.length));
+      truncated = true;
+      return false;
+    }
+    out += chunk;
+    return true;
+  };
+
   while (i < value.length) {
     if (value[i] === "\\" && value[i + 1] === "$") {
-      out += "$";
+      if (!append("$")) break;
       i += 2;
       continue;
     }
@@ -102,9 +110,9 @@ function interpolateValue(
             const hasVar = envMap.has(varName);
             const resolved = envMap.get(varName);
             if (!visiting.has(varName) && hasVar && (!fallbackOnEmpty || resolved !== "")) {
-              out += resolved ?? "";
+              if (!append(resolved ?? "")) break;
             } else if (fallback !== undefined) {
-              out += fallback;
+              if (!append(fallback)) break;
             }
             i = closeIdx + 1;
             continue;
@@ -116,17 +124,17 @@ function interpolateValue(
           const varName = match[1];
           refs.add(varName);
           if (!visiting.has(varName) && envMap.has(varName)) {
-            out += envMap.get(varName) ?? "";
+            if (!append(envMap.get(varName) ?? "")) break;
           }
           i += 1 + varName.length;
           continue;
         }
       }
     }
-    out += value[i];
+    if (!append(value[i] ?? "")) break;
     i++;
   }
-  return out;
+  return { value: out, truncated };
 }
 
 /**
@@ -172,7 +180,7 @@ export function parseEnv(content: string): ParseResult {
     if (!KEY_REGEX.test(key)) {
       warnings.push({
         line: startLine,
-        message: `Skipping invalid variable name "${key}"`,
+        message: "Skipping invalid variable name",
       });
       i++;
       continue;
@@ -265,7 +273,14 @@ export function parseEnv(content: string): ParseResult {
     if (entry.quoteStyle !== "single" && entry.value.includes("$")) {
       const refs = new Set<string>();
       const visiting = new Set<string>([entry.key]);
-      entry.value = interpolateValue(entry.value, envMap, visiting, refs);
+      const interpolated = interpolateValue(entry.value, envMap, visiting, refs);
+      entry.value = interpolated.value;
+      if (interpolated.truncated) {
+        warnings.push({
+          line: entry.line,
+          message: `Truncated interpolated value for ${entry.key} (exceeded ${MAX_INTERPOLATED_LENGTH} chars)`,
+        });
+      }
       if (refs.size > 0) {
         entry.interpolatedFrom = [...refs];
       }
