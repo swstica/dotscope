@@ -1,7 +1,7 @@
 {
   "name": "dotscope",
   "version": "0.1.0",
-  "description": "Local .env blast-radius checker CLI that inspects secrets offline and suggests smallest safe scopes",
+  "description": "Local .env secret impact checker CLI that inspects secrets offline and suggests smallest safe scopes",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
