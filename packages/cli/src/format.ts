@@ -20,6 +20,17 @@ function paint(text: string, code: string, color: boolean): string {
   return color ? `${code}${text}${ANSI.reset}` : text;
 }
 
+/**
+ * Strip ANSI escape sequences and ASCII/C1 control characters from untrusted scan data
+ * before rendering to a terminal.
+ */
+export function sanitizeTerminal(input: string): string {
+  return input
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+}
+
 function formatSeverityBadge(severity: Severity, color: boolean): string {
   const label = severity.toUpperCase().padEnd(8);
   if (!color) return label;
@@ -46,11 +57,15 @@ function renderSummaryTable(findings: readonly Finding[], color: boolean): strin
   const headers = ["SEVERITY", "VARIABLE", "PROVIDER", "VALUE", "CONF", "EXPOSURE"];
   const rows = findings.map((f) => [
     f.severity.toUpperCase(),
-    truncate(f.variable, 34),
-    truncate(f.provider, 18),
-    truncate(f.redactedValue, 28),
+    truncate(sanitizeTerminal(f.variable), 34),
+    truncate(sanitizeTerminal(f.provider), 18),
+    truncate(sanitizeTerminal(f.redactedValue), 28),
     f.confidence,
-    f.publicExposure ? `PUBLIC (${f.publicPrefix}*)` : f.secretClass === "publishable" ? "publishable" : "server",
+    f.publicExposure
+      ? `PUBLIC (${sanitizeTerminal(f.publicPrefix ?? "")}*)`
+      : f.secretClass === "publishable"
+        ? "publishable"
+        : "server",
   ]);
 
   const widths = headers.map((h, col) =>
@@ -90,18 +105,18 @@ function renderSummaryTable(findings: readonly Finding[], color: boolean): strin
 }
 
 function renderFindingDetail(f: Finding, index: number, color: boolean): string {
-  const location = f.file ? `${f.file}:${f.line}` : `line ${f.line}`;
-  const title = `${index + 1}. [${f.severity.toUpperCase()}] ${f.variable} — ${f.provider} ${f.keyType}`;
+  const location = f.file ? `${sanitizeTerminal(f.file)}:${f.line}` : `line ${f.line}`;
+  const title = `${index + 1}. [${f.severity.toUpperCase()}] ${sanitizeTerminal(f.variable)} — ${sanitizeTerminal(f.provider)} ${sanitizeTerminal(f.keyType)}`;
   const lines: string[] = [
     paint(title, ANSI.bold, color),
-    `   Location:  ${location}  |  Value: ${f.redactedValue}  |  Confidence: ${f.confidence}`,
-    `   Blast:     ${f.blastRadius}`,
-    `   Safe scope: ${f.smallestSafeScope}`,
+    `   Location:  ${location}  |  Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`,
+    `   Blast:     ${sanitizeTerminal(f.blastRadius)}`,
+    `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`,
   ];
 
   if (f.notes && f.notes.length > 0) {
     for (const note of f.notes) {
-      lines.push(`   Note:      ${note}`);
+      lines.push(`   Note:      ${sanitizeTerminal(note)}`);
     }
   }
 
@@ -136,7 +151,10 @@ export function formatTable(report: ScanReport, options: FormatOptions): string 
     )
   );
 
-  const fileList = report.files.length > 0 ? report.files.join(", ") : "(stdin)";
+  const fileList =
+    report.files.length > 0
+      ? report.files.map((f) => sanitizeTerminal(f)).join(", ")
+      : "(stdin)";
   const { counts, totalEntries, totalFindings, publicExposures } = report.summary;
   out.push(`Files: ${fileList} (${totalEntries} variable${totalEntries === 1 ? "" : "s"} parsed)`);
 
@@ -144,7 +162,7 @@ export function formatTable(report: ScanReport, options: FormatOptions): string 
     out.push("");
     out.push(paint("Parser warnings:", ANSI.yellow, color));
     for (const w of report.warnings) {
-      out.push(`  line ${w.line}: ${w.message}`);
+      out.push(`  line ${w.line}: ${sanitizeTerminal(w.message)}`);
     }
   }
 
