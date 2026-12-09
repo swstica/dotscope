@@ -9,19 +9,23 @@ Local `.env` blast-radius checker CLI that inspects secrets **offline by default
 
 ## Quick Start
 
+With Node.js 20 or later, run directly from GitHub without cloning:
+
 ```bash
 # Inspect .env* files in the current directory
-npx dotscope
+npx github:swstica/dotscope
 
 # Inspect specific files
-npx dotscope .env .env.local
+npx github:swstica/dotscope .env .env.local
 
 # Machine-readable JSON output
-npx dotscope --json .env
+npx github:swstica/dotscope --json .env
 
 # Fail CI on medium or higher findings (default: high)
-npx dotscope --fail-on medium .env
+npx github:swstica/dotscope --fail-on medium .env
 ```
+
+Once dotscope is published to npm, the same commands will work with `npx dotscope`.
 
 ### Exit Codes
 
@@ -44,7 +48,7 @@ npx dotscope --fail-on medium .env
 
 ### Live scope checks
 
-Run `npx dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so `--json` still emits only JSON on stdout.
+Run `npx github:swstica/dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so `--json` still emits only JSON on stdout.
 
 | Provider | Read-only request | What it verifies |
 | --- | --- | --- |
@@ -84,10 +88,12 @@ Tools like **gitleaks** and **trufflehog** find secrets leaked into git commits 
 ```text
 packages/
   core/   @dotscope/core — zero-dep, environment-agnostic parser, rules & analyzers
-  cli/    dotscope       — zero-dep Node CLI (table + JSON + exit codes + opt-in live checks)
+  cli/    @dotscope/cli  — Node CLI source (table + JSON + exit codes + opt-in live checks)
 docs/
   THREAT_MODEL.md
 ```
+
+The root `dotscope` package bundles the CLI and core into one executable with no runtime dependencies.
 
 ## Development
 

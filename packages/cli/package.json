@@ -1,17 +1,12 @@
 {
-  "name": "dotscope",
+  "name": "@dotscope/cli",
+  "private": true,
   "version": "0.1.0",
   "description": "Local .env blast-radius checker CLI that inspects secrets offline and suggests smallest safe scopes",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "bin": {
-    "dotscope": "./dist/bin.js"
-  },
-  "files": [
-    "dist"
-  ],
   "dependencies": {
     "@dotscope/core": "0.1.0"
   },
