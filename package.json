@@ -1,8 +1,14 @@
 {
-  "name": "dotscope-workspace",
-  "private": true,
+  "name": "dotscope",
   "version": "0.1.0",
+  "description": "Local .env blast-radius checker CLI that inspects secrets offline and suggests smallest safe scopes",
   "license": "Apache-2.0",
+  "bin": {
+    "dotscope": "./dist/bin.mjs"
+  },
+  "files": [
+    "dist/bin.mjs"
+  ],
   "engines": {
     "node": ">=20.0.0"
   },
@@ -10,14 +16,16 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@dotscope/core && npm run build --workspace=dotscope",
-    "typecheck": "npm run typecheck --workspace=@dotscope/core && npm run typecheck --workspace=dotscope",
+    "build": "npm run build --workspace=@dotscope/core && npm run build --workspace=@dotscope/cli && esbuild packages/cli/dist/bin.js --bundle --platform=node --target=node20 --format=esm --outfile=dist/bin.mjs",
+    "prepare": "npm run build",
+    "typecheck": "npm run typecheck --workspace=@dotscope/core && npm run typecheck --workspace=@dotscope/cli",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run build && npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"
   }
