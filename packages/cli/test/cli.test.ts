@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -149,7 +149,7 @@ describe("dotscope CLI", () => {
     expect(err).toContain("could not read");
   });
 
-  it("executes the built CLI binary against a real sample .env file", () => {
+  it("executes the root package's bundled CLI without workspace dependencies", () => {
     const dir = createTempDir();
     const envPath = join(dir, ".env");
     writeFileSync(
@@ -160,7 +160,9 @@ describe("dotscope CLI", () => {
       ].join("\n") + "\n"
     );
 
-    const binPath = resolve(process.cwd(), "packages/cli/dist/bin.js");
+    const manifest = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8"));
+    const binPath = join(dir, "dotscope.mjs");
+    copyFileSync(resolve(process.cwd(), manifest.bin.dotscope), binPath);
     const stdout = execFileSync(process.execPath, [binPath, "--json", envPath], {
       encoding: "utf8",
     });
