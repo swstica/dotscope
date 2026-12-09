@@ -1,6 +1,6 @@
 # dotscope
 
-Local `.env` blast-radius checker CLI that inspects secrets **offline by default** and suggests the smallest safe scope for every key.
+Local `.env` secret impact checker CLI that inspects secrets **offline by default** and suggests the smallest safe scope for every key.
 
 - **Offline by default:** zero network requests, zero telemetry, zero runtime dependencies.
 - **Never prints raw secrets:** every finding shows a redacted fingerprint (for example `sk_live_…4f2a`).
@@ -81,7 +81,7 @@ AWS checks require one unambiguous access key ID and secret pair in the same fil
 
 ## How `dotscope` Compares to Secret Scanners
 
-Tools like **gitleaks** and **trufflehog** find secrets leaked into git commits and source code. `dotscope` is complementary: it inspects your local `.env` files *before* anything leaks, explains the real blast radius of each key, catches browser-prefix exposure mistakes, and gives concrete smallest-safe-scope replacements.
+Tools like **gitleaks** and **trufflehog** find secrets leaked into git commits and source code. `dotscope` is complementary: it inspects your local `.env` files *before* anything leaks, explains the real impact of each leaked key, catches browser-prefix exposure mistakes, and gives concrete smallest-safe-scope replacements.
 
 ## Architecture
 

@@ -13,7 +13,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.",
     smallestSafeScope:
       "Replace with a Stripe restricted key (rk_live_) scoped only to the exact resources your app calls (for example, Checkout Sessions: write, everything else None).",
@@ -37,8 +37,8 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
-      "Scoped live Stripe API access. Exact permissions are not encoded in the key format, so blast radius depends on what was granted in Stripe.",
+    impact:
+      "Scoped live Stripe API access. Exact permissions are not encoded in the key format, so the impact depends on what was granted in Stripe.",
     smallestSafeScope:
       "Audit the restricted key in Stripe and remove any write permissions your app does not actively call.",
     fixSteps: [
@@ -60,7 +60,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).",
     smallestSafeScope:
       "Keep out of client bundles and git history; use a test restricted key (rk_test_) if shared across developers.",
@@ -82,7 +82,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Scoped access to Stripe test mode only. Cannot move real money, though it should remain server-side.",
     smallestSafeScope: "Keep server-side and rotate if committed to a public repo.",
     fixSteps: [
@@ -103,7 +103,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "publishable",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.",
     smallestSafeScope: "No change needed — publishable keys are safe in frontend env variables.",
     fixSteps: [
@@ -125,7 +125,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).",
     smallestSafeScope:
       "Replace with a fine-grained PAT (github_pat_) or GitHub App installation token limited to one repository, read-only Contents, and a 90-day expiry.",
@@ -149,7 +149,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Scoped GitHub token. Exact repositories and permissions are not readable offline, so verify it is limited to the intended repo.",
     smallestSafeScope:
       "Confirm single-repository scope, read-only where possible, and <= 90-day expiration.",
@@ -172,7 +172,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Acts as the authorized GitHub user for all OAuth scopes granted to the OAuth App across their accessible repositories.",
     smallestSafeScope:
       "Replace with a fine-grained PAT or GitHub App token scoped to specific repositories.",
@@ -195,7 +195,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "GitHub App user-to-server or installation token with the app's configured permissions on installed repositories.",
     smallestSafeScope:
       "Generate short-lived installation tokens at runtime instead of storing them in .env files.",
@@ -219,7 +219,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Long-lived AWS IAM credentials. Depending on attached policies (or root user), an attacker can read S3 buckets, spin up EC2/GPU instances, or take over the AWS account.",
     smallestSafeScope:
       "Use short-lived IAM roles (AWS SSO locally, OIDC in CI, instance/task roles in production) or an IAM user restricted to a single resource ARN.",
@@ -245,7 +245,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Temporary AWS STS session credential. Valid until session expiry (typically 1–12 hours) with the assumed role's permissions.",
     smallestSafeScope:
       "Avoid writing temporary STS credentials into .env files; inject them via AWS CLI profiles or role assumption at runtime.",
@@ -270,7 +270,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "likely",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Secret half of an AWS IAM key pair. Combined with its access key ID, grants full programmatic access for that IAM principal.",
     smallestSafeScope:
       "Replace static IAM key pairs with short-lived IAM roles (SSO locally, OIDC in CI, IAM roles in prod).",
@@ -297,7 +297,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Full OpenAI organization administration: create/revoke API keys, manage members and projects, and view billing/audit logs.",
     smallestSafeScope:
       "Never store an admin key in an application .env. Use a project-scoped restricted key (sk-proj-) with only the model endpoints your app calls.",
@@ -320,7 +320,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Can make billable OpenAI API calls under this project, read/upload project files and assistants, and exhaust your monthly spend cap.",
     smallestSafeScope:
       "Set key permissions to Restricted (only required endpoints), enable a hard monthly budget limit on the project, and keep server-side only.",
@@ -343,7 +343,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Project service account credential able to call OpenAI APIs, incur billing charges, and access project-level files and batches.",
     smallestSafeScope:
       "Restrict to a dedicated project with a hard spend limit and only the required model permissions.",
@@ -365,7 +365,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Legacy user-level OpenAI key with broad access across projects and full billing exposure.",
     smallestSafeScope:
       "Replace with a project-scoped restricted key (sk-proj-) with explicit endpoint limits and a project budget cap.",
@@ -390,7 +390,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Full Anthropic organization admin access: manage workspaces, create/revoke API keys, invite/remove members, and inspect usage.",
     smallestSafeScope:
       "Never place an Anthropic admin key in an app .env. Replace with a workspace-scoped API key (sk-ant-api03-) with a spend limit.",
@@ -413,7 +413,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Can call Claude API endpoints and run up billable token usage up to the workspace spend cap.",
     smallestSafeScope:
       "Isolate per environment in its own Anthropic workspace with a tight monthly spend cap; keep server-side only.",
@@ -438,7 +438,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Elevated server-side Supabase key that bypasses Row Level Security (RLS) and can read, modify, or delete every table and user.",
     smallestSafeScope:
       "Use only in trusted backend services. For client/browser access, use the publishable/anon key paired with strict Row Level Security policies.",
@@ -461,7 +461,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "publishable",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Designed for public client use, provided Row Level Security (RLS) is enabled on all tables.",
     smallestSafeScope:
       "Safe in public frontend env vars; double-check that RLS is enabled on every Supabase table.",
@@ -485,7 +485,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "publishable",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Firebase Web API keys are intentionally public project identifiers used by client SDKs. Security is enforced by Firebase Security Rules, App Check, and GCP API restrictions rather than keeping this key secret.",
     smallestSafeScope:
       "Safe in public frontend env vars; restrict this key in Google Cloud Console to Firebase APIs + your production HTTP referrers and enforce Firestore/Storage Security Rules.",
@@ -508,7 +508,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Google Cloud / Maps / Gemini / Firebase API key. If unrestricted, anyone can call enabled Google APIs (e.g. Maps, Gemini, Places) and bill your GCP project.",
     smallestSafeScope:
       "Restrict the key in Google Cloud Console to specific APIs AND either HTTP referrers (for browser keys) or server IP addresses (for backend keys).",
@@ -534,7 +534,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Acts as an individual Slack user: can read private channels and DMs, post messages as that person, and access files based on user scopes.",
     smallestSafeScope:
       "Replace with a bot token (xoxb-) limited to specific channels and minimal scopes (e.g. chat:write only), or an incoming webhook for one-way posts.",
@@ -557,7 +557,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Acts as the Slack bot in channels it has been invited to; exact scopes (read history, post, manage channels) are not readable offline.",
     smallestSafeScope:
       "Audit bot scopes in api.slack.com/apps and keep only what the bot needs (e.g. chat:write). For simple alerts, use a single-channel Incoming Webhook.",
@@ -580,7 +580,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "App-level Slack token (often used for Socket Mode connections or app configuration APIs across workspaces).",
     smallestSafeScope:
       "Restrict to only connections:write if used for Socket Mode, and rotate immediately if exposed.",
@@ -605,7 +605,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "config",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Twilio account identifier. Harmless alone, but paired with an Auth Token or API Key Secret it grants programmatic access to SMS, voice, and billing.",
     smallestSafeScope:
       "Use a Restricted API Key (SK...) instead of the master Auth Token when authenticating with this Account SID.",
@@ -629,7 +629,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "likely",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Twilio API Key identifier. When paired with its secret, can call Twilio APIs according to the key's Standard/Restricted permissions.",
     smallestSafeScope:
       "Use a Restricted API Key scoped only to the Twilio product needed (e.g., Programmable Messaging: create) rather than a Standard or Main key.",
@@ -652,7 +652,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "likely",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Master Twilio account credential: can send SMS/calls worldwide (SMS pumping fraud), read message logs, and modify subaccounts/billing.",
     smallestSafeScope:
       "Replace the master Auth Token with a Twilio Restricted API Key scoped strictly to the endpoints your app calls.",
@@ -679,7 +679,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: false,
-    blastRadius:
+    impact:
       "Can send email as your verified domain (phishing/spam risk, domain reputation damage) and, if Full Access, read contacts and manage account settings.",
     smallestSafeScope:
       "Create a Restricted Access SendGrid API key with only Mail Send -> Mail Send enabled (all other permissions Off).",
@@ -704,7 +704,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     confidence: "certain",
     secretClass: "secret",
     scopeReadableOffline: true,
-    blastRadius:
+    impact:
       "Raw asymmetric private key: can forge signatures/JWTs, impersonate servers or GitHub Apps, or decrypt TLS/SSH traffic.",
     smallestSafeScope:
       "Store private keys in a dedicated secret manager or KMS (AWS KMS, GCP KMS, Vault) instead of a local .env file, and rotate immediately if exposed.",

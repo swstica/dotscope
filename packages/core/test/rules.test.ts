@@ -7,7 +7,7 @@ describe("provider rules metadata", () => {
     for (const rule of PROVIDER_RULES) {
       expect(rule.id).toBeTruthy();
       expect(rule.provider).toBeTruthy();
-      expect(rule.blastRadius.length).toBeGreaterThan(20);
+      expect(rule.impact.length).toBeGreaterThan(20);
       expect(rule.smallestSafeScope.length).toBeGreaterThan(15);
       expect(rule.fixSteps.length).toBeGreaterThanOrEqual(1);
       expect(rule.docUrl).toMatch(/^https:\/\//);

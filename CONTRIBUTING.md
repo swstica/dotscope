@@ -1,6 +1,6 @@
 # Contributing to dotscope
 
-Thank you for helping make `.env` blast-radius analysis safer and more accurate.
+Thank you for helping make `.env` secret impact analysis safer and more accurate.
 
 ## Local Development
 
@@ -18,7 +18,7 @@ npm run typecheck
 Provider rules live in `packages/core/src/rules/providers.ts`. Each rule must include:
 
 - A stable `id`, `provider`, `keyType`, `severity`, `confidence`, and `secretClass` (`secret` vs `publishable`)
-- Clear plain-English `blastRadius` and `smallestSafeScope` recommendations
+- Clear plain-English `impact` and `smallestSafeScope` recommendations
 - Concrete `fixSteps` (3–5 short steps), a `createKeyUrl`, and a `revokeKeyUrl`
 - `docUrl` (official provider documentation URL) and `lastVerified` (`YYYY-MM-DD`)
 - Positive and negative test cases in `packages/core/test/rules.test.ts`

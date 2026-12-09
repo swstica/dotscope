@@ -111,7 +111,7 @@ function renderFindingDetail(f: Finding, index: number, color: boolean): string 
   const lines: string[] = [
     paint(title, ANSI.bold, color),
     `   Location:  ${location}  |  Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`,
-    `   Blast:     ${sanitizeTerminal(f.blastRadius)}`,
+    `   Impact:    ${sanitizeTerminal(f.impact)}`,
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`,
   ];
 
@@ -147,8 +147,8 @@ export function formatTable(report: ScanReport, options: FormatOptions): string 
   out.push(
     paint(
       options.live
-        ? `dotscope v${report.version} — .env blast-radius report (live checks enabled)`
-        : `dotscope v${report.version} — offline .env blast-radius report (zero network calls)`,
+        ? `dotscope v${report.version} — .env secret impact report (live checks enabled)`
+        : `dotscope v${report.version} — offline .env secret impact report (zero network calls)`,
       ANSI.bold,
       color
     )

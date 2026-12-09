@@ -163,7 +163,7 @@ export function analyzeJwt(
       confidence: "certain",
       secretClass: "secret",
       publicExposure: false,
-      blastRadius:
+      impact:
         "Bypasses Supabase Row Level Security (RLS) completely. Anyone with this JWT can read, modify, and delete every table, storage bucket, and user in the project.",
       smallestSafeScope:
         "Keep strictly in trusted server code (Edge Functions / API routes). In browser/mobile clients, use the anon/publishable key paired with Row Level Security policies.",
@@ -198,7 +198,7 @@ export function analyzeJwt(
       confidence: "certain",
       secretClass: "publishable",
       publicExposure: false,
-      blastRadius:
+      impact:
         "Designed for public browser/mobile use. Security depends on Row Level Security (RLS) policies on your Supabase tables.",
       smallestSafeScope:
         "Safe in public frontend env vars as long as Row Level Security (RLS) is enabled on every table.",
@@ -237,7 +237,7 @@ export function analyzeJwt(
   if (jwt.expiresFarFuture) notes.push("JWT expires more than 1 year in the future.");
   if (jwt.isExpired) notes.push("JWT appears expired based on its exp claim.");
 
-  const blastRadius = hasPrivilegedRole
+  const impact = hasPrivilegedRole
     ? `Privileged JWT (role: ${jwt.role}) grants administrative access to the target service${jwt.iss ? ` (${jwt.iss})` : ""}.`
     : hasWildcardScope
       ? `JWT carries broad/wildcard scopes (${jwt.scope}) on ${jwt.iss ?? "the target service"}.`
@@ -261,7 +261,7 @@ export function analyzeJwt(
     confidence: "certain",
     secretClass: "secret",
     publicExposure: false,
-    blastRadius,
+    impact,
     smallestSafeScope:
       "Mint short-lived JWTs (minutes/hours) at runtime with explicit exp and minimal scopes instead of storing static tokens in .env.",
     fixSteps: [

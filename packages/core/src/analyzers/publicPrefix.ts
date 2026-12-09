@@ -55,7 +55,7 @@ export function applyPublicPrefixCheck(
       severity: "critical",
       publicExposure: true,
       publicPrefix: matchedPrefix,
-      blastRadius: `EXPOSED TO BROWSER (${matchedPrefix}*): bundled into client-side code where anyone can copy it from DevTools. ${finding.blastRadius}`,
+      impact: `EXPOSED TO BROWSER (${matchedPrefix}*): bundled into client-side code where anyone can copy it from DevTools. ${finding.impact}`,
       fixSteps: [
         `Remove the ${matchedPrefix} prefix immediately and move all calls using this secret to a server-side endpoint.`,
         "Rotate/revoke the exposed key right away if the app has ever been built or deployed.",

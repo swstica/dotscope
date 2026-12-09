@@ -1,7 +1,7 @@
 {
   "name": "@dotscope/core",
   "version": "0.1.0",
-  "description": "Zero-dependency offline .env blast-radius analyzer core engine",
+  "description": "Zero-dependency offline .env secret impact analyzer core engine",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

@@ -8,7 +8,6 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
   "findings": [
     {
       "baseSeverity": "critical",
-      "blastRadius": "Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.",
       "confidence": "certain",
       "createKeyUrl": "https://dashboard.stripe.com/apikeys/create",
       "docUrl": "https://docs.stripe.com/keys",
@@ -20,6 +19,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
         "Roll or delete the unrestricted sk_live_ key once traffic has moved over.",
       ],
       "id": "stripe-live-secret",
+      "impact": "Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.",
       "keyType": "Live secret key (sk_live_)",
       "lastVerified": "2026-12-09",
       "line": 1,
@@ -37,7 +37,6 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
     },
     {
       "baseSeverity": "low",
-      "blastRadius": "EXPOSED TO BROWSER (VITE_*): bundled into client-side code where anyone can copy it from DevTools. Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).",
       "confidence": "certain",
       "createKeyUrl": "https://dashboard.stripe.com/test/apikeys",
       "docUrl": "https://docs.stripe.com/keys",
@@ -49,6 +48,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
         "Roll the test key in Stripe Dashboard if it leaked publicly.",
       ],
       "id": "stripe-test-secret",
+      "impact": "EXPOSED TO BROWSER (VITE_*): bundled into client-side code where anyone can copy it from DevTools. Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).",
       "keyType": "Test secret key (sk_test_)",
       "lastVerified": "2026-12-09",
       "line": 3,
@@ -67,7 +67,6 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
     },
     {
       "baseSeverity": "critical",
-      "blastRadius": "Direct PostgreSQL connection with superuser credentials ("postgres"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.",
       "confidence": "certain",
       "connectionString": {
         "database": "prod",
@@ -85,6 +84,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
         "Rotate the database password immediately if this .env was shared or committed.",
       ],
       "id": "connection-string-postgres",
+      "impact": "Direct PostgreSQL connection with superuser credentials ("postgres"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.",
       "keyType": "Superuser connection string",
       "line": 5,
       "notes": [
@@ -103,7 +103,6 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
     },
     {
       "baseSeverity": "high",
-      "blastRadius": "Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).",
       "confidence": "certain",
       "createKeyUrl": "https://github.com/settings/personal-access-tokens/new",
       "docUrl": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
@@ -115,6 +114,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
         "Swap the token in .env and delete the classic ghp_ token.",
       ],
       "id": "github-classic-pat",
+      "impact": "Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).",
       "keyType": "Classic personal access token (ghp_)",
       "lastVerified": "2026-12-09",
       "line": 2,
@@ -135,7 +135,6 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
     },
     {
       "baseSeverity": "info",
-      "blastRadius": "Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.",
       "confidence": "certain",
       "createKeyUrl": "https://dashboard.stripe.com/apikeys",
       "docUrl": "https://docs.stripe.com/keys",
@@ -144,6 +143,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
         "No rotation required; confirm no secret key (sk_live_ or rk_live_) is placed alongside it in public prefixes.",
       ],
       "id": "stripe-publishable",
+      "impact": "Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.",
       "keyType": "Publishable key (pk_)",
       "lastVerified": "2026-12-09",
       "line": 4,
@@ -184,7 +184,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
 `;
 
 exports[`dotscope CLI > renders deterministic table and JSON snapshots without leaking raw secrets > cli-table-output 1`] = `
-"dotscope v0.1.0 — offline .env blast-radius report (zero network calls)
+"dotscope v0.1.0 — offline .env secret impact report (zero network calls)
 Files: .env (5 variables parsed)
 Findings: 5 (3 critical, 1 high, 1 info) — 1 browser-exposed
 
@@ -200,7 +200,7 @@ Details & smallest safe scopes:
 
 1. [CRITICAL] STRIPE_SECRET_KEY — Stripe Live secret key (sk_live_)
    Location:  .env:1  |  Value: sk_live_…4f2a  |  Confidence: certain
-   Blast:     Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.
+   Impact:    Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.
    Safe scope: Replace with a Stripe restricted key (rk_live_) scoped only to the exact resources your app calls (for example, Checkout Sessions: write, everything else None).
    Fix:
      1. Open Stripe Dashboard -> Developers -> API keys -> Create restricted key.
@@ -211,7 +211,7 @@ Details & smallest safe scopes:
 
 2. [CRITICAL] VITE_STRIPE_TEST — Stripe Test secret key (sk_test_)
    Location:  .env:3  |  Value: sk_test_…1a2b  |  Confidence: certain
-   Blast:     EXPOSED TO BROWSER (VITE_*): bundled into client-side code where anyone can copy it from DevTools. Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).
+   Impact:    EXPOSED TO BROWSER (VITE_*): bundled into client-side code where anyone can copy it from DevTools. Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).
    Safe scope: Keep out of client bundles and git history; use a test restricted key (rk_test_) if shared across developers.
    Fix:
      1. Remove the VITE_ prefix immediately and move all calls using this secret to a server-side endpoint.
@@ -222,7 +222,7 @@ Details & smallest safe scopes:
 
 3. [CRITICAL] DATABASE_URL — PostgreSQL Superuser connection string
    Location:  .env:5  |  Value: postgres://postgres:****@db.example.com:5432/prod  |  Confidence: certain
-   Blast:     Direct PostgreSQL connection with superuser credentials ("postgres"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.
+   Impact:    Direct PostgreSQL connection with superuser credentials ("postgres"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.
    Safe scope: Create a dedicated application role (not "postgres") with only SELECT/INSERT/UPDATE/DELETE on the single application database, and restrict network access by IP/VPC.
    Note:      Uses privileged/default superuser account "postgres".
    Fix:
@@ -232,7 +232,7 @@ Details & smallest safe scopes:
 
 4. [HIGH] GITHUB_TOKEN — GitHub Classic personal access token (ghp_)
    Location:  .env:2  |  Value: ghp_…abcd  |  Confidence: certain
-   Blast:     Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).
+   Impact:    Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).
    Safe scope: Replace with a fine-grained PAT (github_pat_) or GitHub App installation token limited to one repository, read-only Contents, and a 90-day expiry.
    Note:      Exact scopes cannot be read offline; verify permissions in the provider dashboard.
    Fix:
@@ -244,7 +244,7 @@ Details & smallest safe scopes:
 
 5. [INFO] NEXT_PUBLIC_STRIPE_KEY — Stripe Publishable key (pk_)
    Location:  .env:4  |  Value: pk_live_…7e8f  |  Confidence: certain
-   Blast:     Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.
+   Impact:    Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.
    Safe scope: No change needed — publishable keys are safe in frontend env variables.
    Note:      Publishable key under NEXT_PUBLIC_* — designed for browser/client use, no exposure risk.
    Fix:

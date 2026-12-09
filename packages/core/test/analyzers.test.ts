@@ -142,7 +142,7 @@ PUBLIC_SLACK_BOT=${FAKE.slackBotToken()}
     for (const f of report.findings) {
       expect(f.severity).toBe("critical");
       expect(f.publicExposure).toBe(true);
-      expect(f.blastRadius).toContain("EXPOSED TO BROWSER");
+      expect(f.impact).toContain("EXPOSED TO BROWSER");
     }
   });
 

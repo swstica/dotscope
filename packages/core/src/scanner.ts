@@ -62,7 +62,7 @@ function findingFromRule(
     confidence: rule.confidence,
     secretClass: rule.secretClass,
     publicExposure: false,
-    blastRadius: rule.blastRadius,
+    impact: rule.impact,
     smallestSafeScope: rule.smallestSafeScope,
     fixSteps: [...rule.fixSteps],
     createKeyUrl: rule.createKeyUrl,
