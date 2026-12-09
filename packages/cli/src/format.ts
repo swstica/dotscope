@@ -2,6 +2,7 @@ import type { Finding, ScanReport, Severity } from "@dotscope/core";
 
 export interface FormatOptions {
   color: boolean;
+  live?: boolean;
 }
 
 const ANSI = {
@@ -145,7 +146,9 @@ export function formatTable(report: ScanReport, options: FormatOptions): string 
 
   out.push(
     paint(
-      `dotscope v${report.version} — offline .env blast-radius report (zero network calls)`,
+      options.live
+        ? `dotscope v${report.version} — .env blast-radius report (live checks enabled)`
+        : `dotscope v${report.version} — offline .env blast-radius report (zero network calls)`,
       ANSI.bold,
       color
     )

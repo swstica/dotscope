@@ -10,6 +10,7 @@ import {
   type Severity,
 } from "@dotscope/core";
 import { formatJson, formatTable } from "./format.js";
+import { verifyFindings } from "./live.js";
 
 export interface CliIO {
   cwd?: string;
@@ -20,7 +21,7 @@ export interface CliIO {
   scannedAt?: string;
 }
 
-const HELP_TEXT = `dotscope v${CORE_VERSION} — offline .env blast-radius checker
+const HELP_TEXT = `dotscope v${CORE_VERSION} — .env blast-radius checker (offline by default)
 
 Usage:
   dotscope [options] [files...]
@@ -32,6 +33,7 @@ Arguments:
 
 Options:
   --json                Output machine-readable JSON report
+  --live                Opt in to read-only scope checks with supported providers
   --fail-on <severity>  Exit with code 1 if any finding is >= severity
                         Values: info, low, medium, high, critical, none (default: high)
   --no-color            Disable ANSI colors in table output
@@ -76,7 +78,7 @@ function parseFailOn(value: string): Severity | "none" | null {
   return null;
 }
 
-export function runCli(argv: readonly string[], io: CliIO = {}): number {
+export function runCli(argv: readonly string[], io: CliIO = {}): number | Promise<number> {
   const cwd = io.cwd ?? process.cwd();
   const stdout = io.stdout ?? ((s: string) => process.stdout.write(s));
   const stderr = io.stderr ?? ((s: string) => process.stderr.write(s));
@@ -89,6 +91,7 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number {
       allowPositionals: true,
       options: {
         json: { type: "boolean", default: false },
+        live: { type: "boolean", default: false },
         "fail-on": { type: "string", default: "high" },
         "no-color": { type: "boolean", default: false },
         color: { type: "boolean", default: true },
@@ -151,20 +154,22 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number {
     nowMs: io.nowMs,
     scannedAt: io.scannedAt,
   });
+  const { json, live, color, "no-color": noColor } = parsed.values;
+  const exitCode = failOn !== "none" && shouldFail(report, failOn) ? 1 : 0;
 
-  if (parsed.values.json) {
-    stdout(formatJson(report));
-  } else {
-    const useColor =
-      isTTY &&
-      !parsed.values["no-color"] &&
-      parsed.values.color &&
-      process.env["NO_COLOR"] === undefined;
-    stdout(formatTable(report, { color: useColor }));
+  function finish(): number {
+    if (json) {
+      stdout(formatJson(report));
+    } else {
+      const useColor =
+        isTTY &&
+        !noColor &&
+        color &&
+        process.env["NO_COLOR"] === undefined;
+      stdout(formatTable(report, { color: useColor, live }));
+    }
+    return exitCode;
   }
 
-  if (failOn !== "none" && shouldFail(report, failOn)) {
-    return 1;
-  }
-  return 0;
+  return live ? verifyFindings(report, inputs, stderr).then(finish) : finish();
 }

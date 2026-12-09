@@ -4,7 +4,7 @@
 
 `dotscope` inspects `.env` files, which are among the most sensitive files in any project. Its design enforces four non-negotiable guarantees:
 
-1. **Offline by default.** `dotscope` v0.1 makes zero network requests. `@dotscope/core` has zero runtime dependencies and does not access the network, filesystem, or environment variables.
+1. **Offline by default.** `dotscope` makes zero network requests unless `--live` is explicitly enabled. Live checks contact only [allowlisted read-only provider endpoints](./README.md#live-scope-checks). `@dotscope/core` has zero runtime dependencies and does not access the network, filesystem, or environment variables.
 2. **Zero telemetry.** No analytics, crash reporters, or outbound beacons exist anywhere in the codebase.
 3. **Never print raw secrets.** Every finding displays a redacted fingerprint (for example, `sk_live_…4f2a`), never the full secret value, including in JSON output and error messages.
 4. **Minimal dependency surface.** Both `@dotscope/core` and the `dotscope` CLI ship with zero runtime dependencies.
