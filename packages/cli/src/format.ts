@@ -1,0 +1,181 @@
+import type { Finding, ScanReport, Severity } from "@dotscope/core";
+
+export interface FormatOptions {
+  color: boolean;
+}
+
+const ANSI = {
+  reset: "\x1b[0m",
+  bold: "\x1b[1m",
+  dim: "\x1b[2m",
+  red: "\x1b[31m",
+  yellow: "\x1b[33m",
+  cyan: "\x1b[36m",
+  green: "\x1b[32m",
+  magenta: "\x1b[35m",
+  bgRed: "\x1b[41m\x1b[37m",
+};
+
+function paint(text: string, code: string, color: boolean): string {
+  return color ? `${code}${text}${ANSI.reset}` : text;
+}
+
+function formatSeverityBadge(severity: Severity, color: boolean): string {
+  const label = severity.toUpperCase().padEnd(8);
+  if (!color) return label;
+  switch (severity) {
+    case "critical":
+      return `${ANSI.bold}${ANSI.bgRed} ${severity.toUpperCase()} ${ANSI.reset}`;
+    case "high":
+      return `${ANSI.bold}${ANSI.red}${label}${ANSI.reset}`;
+    case "medium":
+      return `${ANSI.bold}${ANSI.yellow}${label}${ANSI.reset}`;
+    case "low":
+      return `${ANSI.cyan}${label}${ANSI.reset}`;
+    case "info":
+      return `${ANSI.dim}${label}${ANSI.reset}`;
+  }
+}
+
+function truncate(str: string, max: number): string {
+  if (str.length <= max) return str;
+  return `${str.slice(0, max - 1)}…`;
+}
+
+function renderSummaryTable(findings: readonly Finding[], color: boolean): string {
+  const headers = ["SEVERITY", "VARIABLE", "PROVIDER", "VALUE", "CONF", "EXPOSURE"];
+  const rows = findings.map((f) => [
+    f.severity.toUpperCase(),
+    truncate(f.variable, 34),
+    truncate(f.provider, 18),
+    truncate(f.redactedValue, 28),
+    f.confidence,
+    f.publicExposure ? `PUBLIC (${f.publicPrefix}*)` : f.secretClass === "publishable" ? "publishable" : "server",
+  ]);
+
+  const widths = headers.map((h, col) =>
+    Math.max(h.length, ...rows.map((r) => (r[col] ?? "").length))
+  );
+
+  const headerLine = headers
+    .map((h, col) => h.padEnd(widths[col]!))
+    .join("  ");
+  const separator = widths.map((w) => "-".repeat(w)).join("  ");
+
+  const lines = [
+    paint(headerLine, ANSI.bold, color),
+    paint(separator, ANSI.dim, color),
+  ];
+
+  for (let i = 0; i < findings.length; i++) {
+    const f = findings[i]!;
+    const r = rows[i]!;
+    const sevCell = color
+      ? formatSeverityBadge(f.severity, true).padEnd(widths[0]! + (f.severity === "critical" ? 16 : 13))
+      : r[0]!.padEnd(widths[0]!);
+    const rest = r
+      .slice(1)
+      .map((cell, idx) => {
+        const padded = cell.padEnd(widths[idx + 1]!);
+        if (idx === 4 && f.publicExposure) {
+          return paint(padded, `${ANSI.bold}${ANSI.red}`, color);
+        }
+        return padded;
+      })
+      .join("  ");
+    lines.push(`${sevCell}  ${rest}`);
+  }
+
+  return lines.join("\n");
+}
+
+function renderFindingDetail(f: Finding, index: number, color: boolean): string {
+  const location = f.file ? `${f.file}:${f.line}` : `line ${f.line}`;
+  const title = `${index + 1}. [${f.severity.toUpperCase()}] ${f.variable} — ${f.provider} ${f.keyType}`;
+  const lines: string[] = [
+    paint(title, ANSI.bold, color),
+    `   Location:  ${location}  |  Value: ${f.redactedValue}  |  Confidence: ${f.confidence}`,
+    `   Blast:     ${f.blastRadius}`,
+    `   Safe scope: ${f.smallestSafeScope}`,
+  ];
+
+  if (f.notes && f.notes.length > 0) {
+    for (const note of f.notes) {
+      lines.push(`   Note:      ${note}`);
+    }
+  }
+
+  if (f.fixSteps.length > 0) {
+    lines.push("   Fix:");
+    f.fixSteps.forEach((step, idx) => {
+      lines.push(`     ${idx + 1}. ${step}`);
+    });
+  }
+
+  if (f.createKeyUrl || f.revokeKeyUrl) {
+    const links: string[] = [];
+    if (f.createKeyUrl) links.push(`Create: ${f.createKeyUrl}`);
+    if (f.revokeKeyUrl && f.revokeKeyUrl !== f.createKeyUrl) {
+      links.push(`Revoke: ${f.revokeKeyUrl}`);
+    }
+    lines.push(`   Links:     ${links.join("  |  ")}`);
+  }
+
+  return lines.join("\n");
+}
+
+export function formatTable(report: ScanReport, options: FormatOptions): string {
+  const { color } = options;
+  const out: string[] = [];
+
+  out.push(
+    paint(
+      `dotscope v${report.version} — offline .env blast-radius report (zero network calls)`,
+      ANSI.bold,
+      color
+    )
+  );
+
+  const fileList = report.files.length > 0 ? report.files.join(", ") : "(stdin)";
+  const { counts, totalEntries, totalFindings, publicExposures } = report.summary;
+  out.push(`Files: ${fileList} (${totalEntries} variable${totalEntries === 1 ? "" : "s"} parsed)`);
+
+  if (report.warnings.length > 0) {
+    out.push("");
+    out.push(paint("Parser warnings:", ANSI.yellow, color));
+    for (const w of report.warnings) {
+      out.push(`  line ${w.line}: ${w.message}`);
+    }
+  }
+
+  if (totalFindings === 0) {
+    out.push("");
+    out.push(paint("No secrets or exposure issues found.", ANSI.green, color));
+    return out.join("\n") + "\n";
+  }
+
+  const countParts = (["critical", "high", "medium", "low", "info"] as const)
+    .filter((s) => counts[s] > 0)
+    .map((s) => `${counts[s]} ${s}`);
+
+  out.push(
+    `Findings: ${totalFindings} (${countParts.join(", ")})${
+      publicExposures > 0 ? ` — ${publicExposures} browser-exposed` : ""
+    }`
+  );
+  out.push("");
+  out.push(renderSummaryTable(report.findings, color));
+  out.push("");
+  out.push(paint("Details & smallest safe scopes:", ANSI.bold, color));
+
+  report.findings.forEach((f, idx) => {
+    out.push("");
+    out.push(renderFindingDetail(f, idx, color));
+  });
+
+  return out.join("\n") + "\n";
+}
+
+export function formatJson(report: ScanReport): string {
+  return JSON.stringify(report, null, 2) + "\n";
+}
