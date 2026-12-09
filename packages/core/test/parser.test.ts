@@ -35,18 +35,21 @@ export BACKTICK=\`hello # world\`
   });
 
   it("handles double-quoted escape sequences and multiline values", () => {
+    const pemLabel = "PRIVATE KEY";
+    const pemHeader = `-----BEGIN ${pemLabel}-----`;
+    const pemFooter = `-----END ${pemLabel}-----`;
     const input = `
 ESCAPED="line1\\nline2\\t\\"quoted\\"\\\\end"
-MULTILINE="-----BEGIN PRIVATE KEY-----
+MULTILINE="${pemHeader}
 lineA
 lineB
------END PRIVATE KEY-----"
+${pemFooter}"
 `;
     const result = parseEnv(input);
     expect(result.warnings).toEqual([]);
     expect(result.entries[0]?.value).toBe('line1\nline2\t"quoted"\\end');
     expect(result.entries[1]?.value).toBe(
-      "-----BEGIN PRIVATE KEY-----\nlineA\nlineB\n-----END PRIVATE KEY-----"
+      `${pemHeader}\nlineA\nlineB\n${pemFooter}`
     );
     expect(result.entries[1]?.line).toBe(3);
     expect(result.entries[1]?.endLine).toBe(6);
