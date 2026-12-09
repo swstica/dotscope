@@ -168,4 +168,28 @@ describe("dotscope CLI", () => {
     expect(report.summary.totalFindings).toBe(2);
     expect(report.summary.highestSeverity).toBe("low");
   });
+
+  it("strips ANSI escape sequences from untrusted JWT claims in table output", () => {
+    const dir = createTempDir();
+    const evilJwt =
+      Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url") +
+      "." +
+      Buffer.from(
+        JSON.stringify({ role: "admin", iss: "\x1b[31mFAKE_ISSUER\x1b[0m" })
+      ).toString("base64url") +
+      ".FakeSig0000000000000000000000";
+    writeFileSync(join(dir, ".env"), `AUTH_TOKEN=${evilJwt}\n`, "utf8");
+
+    let out = "";
+    runCli(["--no-color", ".env"], {
+      cwd: dir,
+      stdout: (s) => (out += s),
+      stderr: () => {},
+      isTTY: false,
+      nowMs: FIXED_NOW_MS,
+      scannedAt: FIXED_SCANNED_AT,
+    });
+    expect(out).not.toContain("\x1b[");
+    expect(out).toContain("FAKE_ISSUER");
+  });
 });

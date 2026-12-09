@@ -268,14 +268,31 @@ AWS_ACCESS_KEY_ID=${FAKE.awsAccessKeyId()}
     expect(report.findings[0]?.confidence).toBe("certain");
   });
 
-  it("pairs Twilio Account SID and Auth Token into a single high-severity finding", () => {
+  it("pairs Twilio Account SID and Auth Token into a single high-severity finding without false public exposure", () => {
     const env = `
-TWILIO_ACCOUNT_SID=${FAKE.twilioAccountSid()}
+VITE_TWILIO_ACCOUNT_SID=${FAKE.twilioAccountSid()}
 TWILIO_AUTH_TOKEN=${FAKE.twilioAuthToken()}
 `;
     const report = scanEnv(env, ".env");
     expect(report.findings).toHaveLength(1);
-    expect(report.findings[0]?.variable).toBe("TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN");
+    expect(report.findings[0]?.variable).toBe("VITE_TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN");
     expect(report.findings[0]?.severity).toBe("high");
+    expect(report.findings[0]?.publicExposure).toBe(false);
+  });
+
+  it("does not pair Twilio API Key SID with master Auth Token and treats Firebase web keys as publishable", () => {
+    const env = `
+TWILIO_API_KEY_SID=${FAKE.twilioApiKeySid()}
+TWILIO_ACCOUNT_SID=${FAKE.twilioAccountSid()}
+TWILIO_AUTH_TOKEN=${FAKE.twilioAuthToken()}
+VITE_FIREBASE_API_KEY=${FAKE.googleApiKey()}
+`;
+    const report = scanEnv(env, ".env");
+    const byVar = new Map(report.findings.map((f) => [f.variable, f]));
+    expect(byVar.get("TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN")?.severity).toBe("high");
+    expect(byVar.get("TWILIO_API_KEY_SID")?.severity).toBe("medium");
+    expect(byVar.get("VITE_FIREBASE_API_KEY")?.id).toBe("firebase-web-api-key");
+    expect(byVar.get("VITE_FIREBASE_API_KEY")?.severity).toBe("info");
+    expect(byVar.get("VITE_FIREBASE_API_KEY")?.publicExposure).toBe(false);
   });
 });

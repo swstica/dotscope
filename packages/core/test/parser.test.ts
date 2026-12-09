@@ -77,7 +77,7 @@ ESCAPED_DOLLAR="\\$DB_HOST"
     ]);
   });
 
-  it("reports warnings on malformed lines and unterminated quotes without throwing", () => {
+  it("reports warnings on malformed lines and unterminated quotes without throwing or echoing raw keys", () => {
     const input = `
 NOT_AN_ASSIGNMENT
 123BAD=val
@@ -86,7 +86,23 @@ world
 `;
     const result = parseEnv(input);
     expect(result.warnings.length).toBe(3);
+    expect(result.warnings[1]?.message).toBe("Skipping invalid variable name");
+    expect(result.warnings[1]?.message).not.toContain("123BAD");
     expect(result.entries[0]?.key).toBe("UNCLOSED");
     expect(result.entries[0]?.value).toBe("hello\nworld\n");
+  });
+
+  it("strips adjacent # comments on unquoted values and caps exponential interpolation", () => {
+    const adjacent = parseEnv("API_KEY=secret_value#inline-comment\n");
+    expect(adjacent.entries[0]?.value).toBe("secret_value");
+
+    const lines = ["V0=" + "a".repeat(2048)];
+    for (let i = 1; i <= 12; i++) {
+      lines.push(`V${i}=\${V${i - 1}}\${V${i - 1}}`);
+    }
+    const bomb = parseEnv(lines.join("\n"));
+    const last = bomb.entries[bomb.entries.length - 1]!;
+    expect(last.value.length).toBeLessThanOrEqual(65_536);
+    expect(bomb.warnings.some((w) => w.message.includes("Truncated interpolated value"))).toBe(true);
   });
 });
