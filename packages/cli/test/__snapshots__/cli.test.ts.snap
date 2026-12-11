@@ -1,0 +1,254 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`dotscope CLI > renders deterministic table and JSON snapshots without leaking raw secrets > cli-json-output 1`] = `
+{
+  "files": [
+    ".env",
+  ],
+  "findings": [
+    {
+      "baseSeverity": "critical",
+      "confidence": "certain",
+      "createKeyUrl": "https://dashboard.stripe.com/apikeys/create",
+      "docUrl": "https://docs.stripe.com/keys",
+      "file": ".env",
+      "fixSteps": [
+        "Open Stripe Dashboard -> Developers -> API keys -> Create restricted key.",
+        "Grant only the minimum resource permissions your server needs (e.g., Checkout Sessions: write).",
+        "Update your server .env with the new rk_live_ key and verify requests succeed.",
+        "Roll or delete the unrestricted sk_live_ key once traffic has moved over.",
+      ],
+      "id": "stripe-live-secret",
+      "impact": "Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.",
+      "keyType": "Live secret key (sk_live_)",
+      "lastVerified": "2026-12-09",
+      "line": 1,
+      "provider": "Stripe",
+      "publicExposure": false,
+      "redactedValue": "sk_live_…4f2a",
+      "revokeKeyUrl": "https://dashboard.stripe.com/apikeys",
+      "secretClass": "secret",
+      "severity": "critical",
+      "smallestSafeScope": "Replace with a Stripe restricted key (rk_live_) scoped only to the exact resources your app calls (for example, Checkout Sessions: write, everything else None).",
+      "variable": "STRIPE_SECRET_KEY",
+      "variables": [
+        "STRIPE_SECRET_KEY",
+      ],
+    },
+    {
+      "baseSeverity": "low",
+      "confidence": "certain",
+      "createKeyUrl": "https://dashboard.stripe.com/test/apikeys",
+      "docUrl": "https://docs.stripe.com/keys",
+      "file": ".env",
+      "fixSteps": [
+        "Remove the VITE_ prefix immediately and move all calls using this secret to a server-side endpoint.",
+        "Rotate/revoke the exposed key right away if the app has ever been built or deployed.",
+        "Ensure this key is only in local/staging server environments and never in frontend variables.",
+        "Roll the test key in Stripe Dashboard if it leaked publicly.",
+      ],
+      "id": "stripe-test-secret",
+      "impact": "EXPOSED TO BROWSER (VITE_*): bundled into client-side code where anyone can copy it from DevTools. Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).",
+      "keyType": "Test secret key (sk_test_)",
+      "lastVerified": "2026-12-09",
+      "line": 3,
+      "provider": "Stripe",
+      "publicExposure": true,
+      "publicPrefix": "VITE_",
+      "redactedValue": "sk_test_…1a2b",
+      "revokeKeyUrl": "https://dashboard.stripe.com/test/apikeys",
+      "secretClass": "secret",
+      "severity": "critical",
+      "smallestSafeScope": "Keep out of client bundles and git history; use a test restricted key (rk_test_) if shared across developers.",
+      "variable": "VITE_STRIPE_TEST",
+      "variables": [
+        "VITE_STRIPE_TEST",
+      ],
+    },
+    {
+      "baseSeverity": "critical",
+      "confidence": "certain",
+      "connectionString": {
+        "database": "prod",
+        "hasPassword": true,
+        "host": "db.example.com",
+        "isSuperuser": true,
+        "port": "5432",
+        "protocol": "postgres",
+        "username": "postgres",
+      },
+      "file": ".env",
+      "fixSteps": [
+        "Create a dedicated least-privilege PostgreSQL user for this application (avoid "postgres").",
+        "Restrict database network access to private VPC/allowlisted IPs and enforce TLS (sslmode=require).",
+        "Rotate the database password immediately if this .env was shared or committed.",
+      ],
+      "id": "connection-string-postgres",
+      "impact": "Direct PostgreSQL connection with superuser credentials ("postgres"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.",
+      "keyType": "Superuser connection string",
+      "line": 5,
+      "notes": [
+        "Uses privileged/default superuser account "postgres".",
+      ],
+      "provider": "PostgreSQL",
+      "publicExposure": false,
+      "redactedValue": "postgres://postgres:****@db.example.com:5432/prod",
+      "secretClass": "secret",
+      "severity": "critical",
+      "smallestSafeScope": "Create a dedicated application role (not "postgres") with only SELECT/INSERT/UPDATE/DELETE on the single application database, and restrict network access by IP/VPC.",
+      "variable": "DATABASE_URL",
+      "variables": [
+        "DATABASE_URL",
+      ],
+    },
+    {
+      "baseSeverity": "high",
+      "confidence": "certain",
+      "createKeyUrl": "https://github.com/settings/personal-access-tokens/new",
+      "docUrl": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+      "file": ".env",
+      "fixSteps": [
+        "Open GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens.",
+        "Select 'Only select repositories' and pick the single repo needed.",
+        "Grant only the required permission (e.g., Contents: Read-only) and set an expiration date.",
+        "Swap the token in .env and delete the classic ghp_ token.",
+      ],
+      "id": "github-classic-pat",
+      "impact": "Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).",
+      "keyType": "Classic personal access token (ghp_)",
+      "lastVerified": "2026-12-09",
+      "line": 2,
+      "notes": [
+        "Exact scopes cannot be read offline; verify permissions in the provider dashboard.",
+      ],
+      "provider": "GitHub",
+      "publicExposure": false,
+      "redactedValue": "ghp_…abcd",
+      "revokeKeyUrl": "https://github.com/settings/tokens",
+      "secretClass": "secret",
+      "severity": "high",
+      "smallestSafeScope": "Replace with a fine-grained PAT (github_pat_) or GitHub App installation token limited to one repository, read-only Contents, and a 90-day expiry.",
+      "variable": "GITHUB_TOKEN",
+      "variables": [
+        "GITHUB_TOKEN",
+      ],
+    },
+    {
+      "baseSeverity": "info",
+      "confidence": "certain",
+      "createKeyUrl": "https://dashboard.stripe.com/apikeys",
+      "docUrl": "https://docs.stripe.com/keys",
+      "file": ".env",
+      "fixSteps": [
+        "No rotation required; confirm no secret key (sk_live_ or rk_live_) is placed alongside it in public prefixes.",
+      ],
+      "id": "stripe-publishable",
+      "impact": "Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.",
+      "keyType": "Publishable key (pk_)",
+      "lastVerified": "2026-12-09",
+      "line": 4,
+      "notes": [
+        "Publishable key under NEXT_PUBLIC_* — designed for browser/client use, no exposure risk.",
+      ],
+      "provider": "Stripe",
+      "publicExposure": false,
+      "publicPrefix": "NEXT_PUBLIC_",
+      "redactedValue": "pk_live_…7e8f",
+      "revokeKeyUrl": "https://dashboard.stripe.com/apikeys",
+      "secretClass": "publishable",
+      "severity": "info",
+      "smallestSafeScope": "No change needed — publishable keys are safe in frontend env variables.",
+      "variable": "NEXT_PUBLIC_STRIPE_KEY",
+      "variables": [
+        "NEXT_PUBLIC_STRIPE_KEY",
+      ],
+    },
+  ],
+  "scannedAt": "2026-12-09T00:00:00.000Z",
+  "summary": {
+    "counts": {
+      "critical": 3,
+      "high": 1,
+      "info": 1,
+      "low": 0,
+      "medium": 0,
+    },
+    "highestSeverity": "critical",
+    "publicExposures": 1,
+    "totalEntries": 5,
+    "totalFindings": 5,
+  },
+  "version": "0.1.0",
+  "warnings": [],
+}
+`;
+
+exports[`dotscope CLI > renders deterministic table and JSON snapshots without leaking raw secrets > cli-table-output 1`] = `
+"dotscope v0.1.0 — offline .env secret impact report (zero network calls)
+Files: .env (5 variables parsed)
+Findings: 5 (3 critical, 1 high, 1 info) — 1 browser-exposed
+
+SEVERITY  VARIABLE                PROVIDER    VALUE                         CONF     EXPOSURE       
+--------  ----------------------  ----------  ----------------------------  -------  ---------------
+CRITICAL  STRIPE_SECRET_KEY       Stripe      sk_live_…4f2a                 certain  server         
+CRITICAL  VITE_STRIPE_TEST        Stripe      sk_test_…1a2b                 certain  PUBLIC (VITE_*)
+CRITICAL  DATABASE_URL            PostgreSQL  postgres://postgres:****@db…  certain  server         
+HIGH      GITHUB_TOKEN            GitHub      ghp_…abcd                     certain  server         
+INFO      NEXT_PUBLIC_STRIPE_KEY  Stripe      pk_live_…7e8f                 certain  publishable    
+
+Details & smallest safe scopes:
+
+1. [CRITICAL] STRIPE_SECRET_KEY — Stripe Live secret key (sk_live_)
+   Location:  .env:1  |  Value: sk_live_…4f2a  |  Confidence: certain
+   Impact:    Full live Stripe account access: charge cards, issue refunds, read all customers and payouts, and modify billing settings.
+   Safe scope: Replace with a Stripe restricted key (rk_live_) scoped only to the exact resources your app calls (for example, Checkout Sessions: write, everything else None).
+   Fix:
+     1. Open Stripe Dashboard -> Developers -> API keys -> Create restricted key.
+     2. Grant only the minimum resource permissions your server needs (e.g., Checkout Sessions: write).
+     3. Update your server .env with the new rk_live_ key and verify requests succeed.
+     4. Roll or delete the unrestricted sk_live_ key once traffic has moved over.
+   Links:     Create: https://dashboard.stripe.com/apikeys/create  |  Revoke: https://dashboard.stripe.com/apikeys
+
+2. [CRITICAL] VITE_STRIPE_TEST — Stripe Test secret key (sk_test_)
+   Location:  .env:3  |  Value: sk_test_…1a2b  |  Confidence: certain
+   Impact:    EXPOSED TO BROWSER (VITE_*): bundled into client-side code where anyone can copy it from DevTools. Full access to Stripe test mode data (cannot charge real cards, but can read/modify test customers, webhooks, and test fixtures).
+   Safe scope: Keep out of client bundles and git history; use a test restricted key (rk_test_) if shared across developers.
+   Fix:
+     1. Remove the VITE_ prefix immediately and move all calls using this secret to a server-side endpoint.
+     2. Rotate/revoke the exposed key right away if the app has ever been built or deployed.
+     3. Ensure this key is only in local/staging server environments and never in frontend variables.
+     4. Roll the test key in Stripe Dashboard if it leaked publicly.
+   Links:     Create: https://dashboard.stripe.com/test/apikeys
+
+3. [CRITICAL] DATABASE_URL — PostgreSQL Superuser connection string
+   Location:  .env:5  |  Value: postgres://postgres:****@db.example.com:5432/prod  |  Confidence: certain
+   Impact:    Direct PostgreSQL connection with superuser credentials ("postgres"). An attacker can read/drop all tables, alter roles, and exfiltrate the entire database.
+   Safe scope: Create a dedicated application role (not "postgres") with only SELECT/INSERT/UPDATE/DELETE on the single application database, and restrict network access by IP/VPC.
+   Note:      Uses privileged/default superuser account "postgres".
+   Fix:
+     1. Create a dedicated least-privilege PostgreSQL user for this application (avoid "postgres").
+     2. Restrict database network access to private VPC/allowlisted IPs and enforce TLS (sslmode=require).
+     3. Rotate the database password immediately if this .env was shared or committed.
+
+4. [HIGH] GITHUB_TOKEN — GitHub Classic personal access token (ghp_)
+   Location:  .env:2  |  Value: ghp_…abcd  |  Confidence: certain
+   Impact:    Broad account-wide GitHub access across every repository the token owner can reach (often full repo read/write, workflow edits, or org admin).
+   Safe scope: Replace with a fine-grained PAT (github_pat_) or GitHub App installation token limited to one repository, read-only Contents, and a 90-day expiry.
+   Note:      Exact scopes cannot be read offline; verify permissions in the provider dashboard.
+   Fix:
+     1. Open GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens.
+     2. Select 'Only select repositories' and pick the single repo needed.
+     3. Grant only the required permission (e.g., Contents: Read-only) and set an expiration date.
+     4. Swap the token in .env and delete the classic ghp_ token.
+   Links:     Create: https://github.com/settings/personal-access-tokens/new  |  Revoke: https://github.com/settings/tokens
+
+5. [INFO] NEXT_PUBLIC_STRIPE_KEY — Stripe Publishable key (pk_)
+   Location:  .env:4  |  Value: pk_live_…7e8f  |  Confidence: certain
+   Impact:    Designed to be public in browser/mobile clients. Can only tokenize payment details and identify your Stripe account.
+   Safe scope: No change needed — publishable keys are safe in frontend env variables.
+   Note:      Publishable key under NEXT_PUBLIC_* — designed for browser/client use, no exposure risk.
+   Fix:
+     1. No rotation required; confirm no secret key (sk_live_ or rk_live_) is placed alongside it in public prefixes.
+   Links:     Create: https://dashboard.stripe.com/apikeys
+"
+`;
