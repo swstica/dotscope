@@ -15,6 +15,19 @@ function artifactUri(file: string): string {
   return file.split(sep).map(encodeURIComponent).join("/");
 }
 
+function twilioPair(finding: Finding): { sidLine: number; tokenLine: number } | undefined {
+  if (finding.id !== "twilio-auth-token") return;
+  for (const note of finding.notes ?? []) {
+    // The scanner records paired lines in credential role order, not file order.
+    const match = /^Paired credentials found on lines ([1-9]\d*) and ([1-9]\d*)\.$/.exec(note);
+    if (match) return { sidLine: Number(match[1]), tokenLine: Number(match[2]) };
+  }
+}
+
+function physicalLocation(uri: string, startLine: number) {
+  return { artifactLocation: { uri }, region: { startLine } };
+}
+
 export function formatSarif(
   report: ScanReport,
   verifiedByFinding?: ReadonlyMap<Finding, boolean>
@@ -29,6 +42,8 @@ export function formatSarif(
     }
 
     const verified = verifiedByFinding?.get(finding);
+    const uri = finding.file ? artifactUri(finding.file) : undefined;
+    const pair = twilioPair(finding);
     return {
       ruleId: finding.id,
       level: LEVELS[finding.severity],
@@ -37,11 +52,13 @@ export function formatSarif(
           ? "Credential exposed through a public environment variable. Value omitted."
           : `Detected ${finding.id}. Value omitted.`,
       },
-      locations: finding.file ? [{
-        physicalLocation: {
-          artifactLocation: { uri: artifactUri(finding.file) },
-          region: { startLine: finding.line },
-        },
+      locations: uri ? [{
+        physicalLocation: physicalLocation(uri, pair?.tokenLine ?? finding.line),
+      }] : undefined,
+      relatedLocations: uri && pair ? [{
+        id: 1,
+        physicalLocation: physicalLocation(uri, pair.sidLine),
+        message: { text: "Paired Twilio Account SID." },
       }] : undefined,
       properties: verified === undefined ? undefined : {
         liveVerification: verified ? "verified" : "not-verified",

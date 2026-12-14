@@ -65,4 +65,33 @@ describe("formatSarif", () => {
       results: [],
     }]);
   });
+
+  it.each([true, false])("points paired Twilio findings at the auth token (SID first: %s)", (sidFirst) => {
+    const sid = FAKE.twilioAccountSid();
+    const token = FAKE.twilioAuthToken();
+    const entries = [`TWILIO_ACCOUNT_SID=${sid}`, `TWILIO_AUTH_TOKEN=${token}`];
+    const report = scanFiles([{
+      file: ".env",
+      content: (sidFirst ? entries : entries.reverse()).join("\n"),
+    }]);
+    expect(report.findings[0]?.line).toBe(1);
+    const output = formatSarif(report);
+    expect(output).not.toContain(sid);
+    expect(output).not.toContain(token);
+    expect(JSON.parse(output).runs[0].results).toMatchObject([{
+      ruleId: "twilio-auth-token",
+      locations: [{
+        physicalLocation: {
+          artifactLocation: { uri: ".env" },
+          region: { startLine: sidFirst ? 2 : 1 },
+        },
+      }],
+      relatedLocations: [{
+        physicalLocation: {
+          artifactLocation: { uri: ".env" },
+          region: { startLine: sidFirst ? 1 : 2 },
+        },
+      }],
+    }]);
+  });
 });
