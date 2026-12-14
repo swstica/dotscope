@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -127,6 +127,29 @@ describe("dotscope CLI", () => {
     ).toBe(0);
   });
 
+  it("accepts explicit table and JSON formats and rejects unknown formats", () => {
+    const dir = createTempDir();
+    writeFileSync(join(dir, ".env"), "MODE=test\n");
+    const run = (...args: string[]) => {
+      let stdout = "";
+      let stderr = "";
+      const code = runCli(args, {
+        cwd: dir,
+        stdout: (s) => (stdout += s),
+        stderr: (s) => (stderr += s),
+        isTTY: false,
+      });
+      return { code, stdout, stderr };
+    };
+    expect(run("--format", "table", "--json").stdout).toBe(run().stdout);
+    expect(JSON.parse(run("--format", "json").stdout).summary.totalFindings).toBe(0);
+    expect(run("--format", "other")).toEqual({
+      code: 2,
+      stdout: "",
+      stderr: expect.stringContaining("invalid --format"),
+    });
+  });
+
   it("returns exit code 2 for invalid flags or missing files", () => {
     const dir = createTempDir();
     let err = "";
@@ -170,6 +193,36 @@ describe("dotscope CLI", () => {
     const report = JSON.parse(stdout);
     expect(report.summary.totalFindings).toBe(2);
     expect(report.summary.highestSeverity).toBe("low");
+  });
+
+  it("emits only SARIF on stdout from the bundled CLI and puts parse warnings on stderr", () => {
+    const dir = createTempDir();
+    const fakeSecret = FAKE.githubClassicPat();
+    writeFileSync(join(dir, ".env"), `malformed line\nGITHUB_TOKEN=${fakeSecret}\n`);
+    const manifest = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8"));
+    const binPath = resolve(process.cwd(), manifest.bin.dotscope);
+    const result = spawnSync(process.execPath, [binPath, "--format", "sarif"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("line 1: Skipping malformed line");
+    expect(result.stdout).not.toContain(fakeSecret);
+    expect(result.stderr).not.toContain(fakeSecret);
+    const sarif = JSON.parse(result.stdout);
+    expect(sarif.version).toBe("2.1.0");
+    expect(sarif.runs[0].tool.driver.rules).toMatchObject([{ id: "github-classic-pat" }]);
+    expect(sarif.runs[0].results).toMatchObject([{
+      ruleId: "github-classic-pat",
+      level: "error",
+      message: { text: expect.stringContaining("Value omitted.") },
+      locations: [{
+        physicalLocation: {
+          artifactLocation: { uri: ".env" },
+          region: { startLine: 2 },
+        },
+      }],
+    }]);
   });
 
   it("strips ANSI escape sequences from untrusted JWT claims in table output", () => {
