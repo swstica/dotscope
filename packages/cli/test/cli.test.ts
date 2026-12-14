@@ -81,6 +81,7 @@ describe("dotscope CLI", () => {
     expect(parsed.summary).toEqual({
       totalEntries: 5,
       totalFindings: 5,
+      suppressedFindings: 0,
       counts: { critical: 3, high: 1, medium: 0, low: 0, info: 1 },
       highestSeverity: "critical",
       publicExposures: 1,

@@ -7,9 +7,11 @@ import {
   scanFiles,
   shouldFail,
   type ScanFileInput,
+  type ScanOptions,
   type Severity,
 } from "@dotscope/core";
 import { formatJson, formatTable } from "./format.js";
+import { loadIgnore } from "./ignore.js";
 import { verifyFindings } from "./live.js";
 
 export interface CliIO {
@@ -36,6 +38,8 @@ Options:
   --live                Opt in to read-only scope checks with supported providers
   --fail-on <severity>  Exit with code 1 if any finding is >= severity
                         Values: info, low, medium, high, critical, none (default: high)
+  --ignore-file <path>  Use this file instead of discovering .dotscopeignore
+  --no-ignore           Disable all finding suppressions
   --no-color            Disable ANSI colors in table output
   -v, --version         Print version and exit
   -h, --help            Show this help message
@@ -93,6 +97,8 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
         json: { type: "boolean", default: false },
         live: { type: "boolean", default: false },
         "fail-on": { type: "string", default: "high" },
+        "ignore-file": { type: "string" },
+        "no-ignore": { type: "boolean", default: false },
         "no-color": { type: "boolean", default: false },
         color: { type: "boolean", default: true },
         help: { type: "boolean", short: "h", default: false },
@@ -133,7 +139,7 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
     return 2;
   }
 
-  const inputs: ScanFileInput[] = [];
+  const inputs: (ScanFileInput & { file: string })[] = [];
   for (const fileArg of requestedFiles) {
     const absPath = resolve(cwd, fileArg);
     try {
@@ -150,7 +156,18 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
     }
   }
 
+  let ignore: ScanOptions["ignore"];
+  if (!parsed.values["no-ignore"]) {
+    try {
+      ignore = loadIgnore(cwd, inputs.map(({ file }) => file), parsed.values["ignore-file"]);
+    } catch (err) {
+      stderr(`dotscope: ${err instanceof Error ? err.message : String(err)}\n`);
+      return 2;
+    }
+  }
+
   const report = scanFiles(inputs, {
+    ignore,
     nowMs: io.nowMs,
     scannedAt: io.scannedAt,
   });

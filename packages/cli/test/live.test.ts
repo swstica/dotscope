@@ -40,6 +40,15 @@ function finding(out: string, id: string) {
 }
 
 describe("opt-in live checks", () => {
+  it("does not send credentials for suppressed findings even when live checks are enabled", async () => {
+    writeFileSync(join(cwd, ".dotscopeignore"), "github-classic-pat:GH_TOKEN\n");
+    const { out, err, exit } = await scan([`GH_TOKEN=${FAKE.githubClassicPat()}`]);
+    expect(exit).toBe(0);
+    expect(err).toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(out).summary.suppressedFindings).toBe(1);
+  });
+
   it("does not call providers by default, even with supported credentials", async () => {
     const { out, err } = await scan([`GH_TOKEN=${FAKE.githubClassicPat()}`], ["--json"]);
     expect(fetchMock).not.toHaveBeenCalled();

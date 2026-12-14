@@ -158,8 +158,9 @@ export function formatTable(report: ScanReport, options: FormatOptions): string 
     report.files.length > 0
       ? report.files.map((f) => sanitizeTerminal(f)).join(", ")
       : "(stdin)";
-  const { counts, totalEntries, totalFindings, publicExposures } = report.summary;
+  const { counts, totalEntries, totalFindings, suppressedFindings, publicExposures } = report.summary;
   out.push(`Files: ${fileList} (${totalEntries} variable${totalEntries === 1 ? "" : "s"} parsed)`);
+  out.push(`Suppressed findings: ${suppressedFindings}`);
 
   if (report.warnings.length > 0) {
     out.push("");
@@ -171,7 +172,11 @@ export function formatTable(report: ScanReport, options: FormatOptions): string 
 
   if (totalFindings === 0) {
     out.push("");
-    out.push(paint("No secrets or exposure issues found.", ANSI.green, color));
+    out.push(paint(
+      suppressedFindings > 0 ? "No unsuppressed findings." : "No secrets or exposure issues found.",
+      ANSI.green,
+      color
+    ));
     return out.join("\n") + "\n";
   }
 

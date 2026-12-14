@@ -175,6 +175,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
     },
     "highestSeverity": "critical",
     "publicExposures": 1,
+    "suppressedFindings": 0,
     "totalEntries": 5,
     "totalFindings": 5,
   },
@@ -186,6 +187,7 @@ exports[`dotscope CLI > renders deterministic table and JSON snapshots without l
 exports[`dotscope CLI > renders deterministic table and JSON snapshots without leaking raw secrets > cli-table-output 1`] = `
 "dotscope v0.1.0 — offline .env secret impact report (zero network calls)
 Files: .env (5 variables parsed)
+Suppressed findings: 0
 Findings: 5 (3 critical, 1 high, 1 info) — 1 browser-exposed
 
 SEVERITY  VARIABLE                PROVIDER    VALUE                         CONF     EXPOSURE       
