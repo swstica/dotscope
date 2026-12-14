@@ -49,10 +49,8 @@ h1 > span { color: var(--accent); }
 [hidden] { display: none !important; }
 .copy-status { font: 12px/1.5 var(--mono); color: var(--accent); margin: 0; }
 .copy-status:not(:empty) { margin-top: 10px; }
-.install-note { font: 11px/1.6 var(--mono); color: var(--muted); margin: 11px 0 0; }
+.install-note { font: 11px/1.6 var(--mono); color: var(--muted); margin: 11px 0 24px; }
 .install-note > span { margin: 0 7px; }
-.npm-note { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 7px 0 24px; max-width: 380px; }
-.npm-note code { color: var(--text); }
 .text-link { font-size: 12px; display: inline-flex; align-items: center; gap: 14px; padding: 7px 0; }
 .text-link > span { color: var(--accent); }
 .terminal-preview { margin: 0; min-width: 0; }

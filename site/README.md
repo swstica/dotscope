@@ -34,9 +34,8 @@ URLs so they work at the repository's `/dotscope/` base path.
 Checkout does not retain credentials, and packaging rejects symbolic links so an
 artifact cannot follow a link outside `site/`.
 
-The working install command currently points to GitHub. Once the npm package is
-published and verified, change `#install-command` to `npx dotscope` and update the
-npm availability note. Copy always reads the displayed command. No package
+The install command is `npx dotscope`, using the published npm package.
+Copy always reads the displayed command. No package
 registry request or automatic install runs from the page.
 
 The GitHub Action card links to its integration PR while that feature is in
