@@ -25,11 +25,59 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
+      - name: Create synthetic action fixtures
+        run: |
+          printf 'APP_MODE=demo\n' > .env
+          printf 'DEMO_TOKEN=ghp_%032dabcd\n' 0 > './--fixture $(touch injected).env'
+          printf 'DEMO_TOKEN\n' > 'fixture ignore.txt'
+
+      - name: Scan with default inputs
+        uses: ./
+
+      - name: Gate on a synthetic finding and write SARIF
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          path: '--fixture $(touch injected).env'
+          fail-on: high
+          format: sarif
+          sarif-file: 'fixture report.sarif'
+
+      - name: Scan with an explicit ignore file
+        uses: ./
+        with:
+          path: '--fixture $(touch injected).env'
+          format: json
+          ignore-file: 'fixture ignore.txt'
+
+      - name: Verify the gate and SARIF report
+        env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+        run: |
+          test "$GATE_OUTCOME" = failure
+          test ! -e injected
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const sarif = JSON.parse(readFileSync('fixture report.sarif', 'utf8'));
+          assert.equal(sarif.version, '2.1.0');
+          const [result] = sarif.runs[0].results;
+          assert.equal(result.ruleId, 'github-classic-pat');
+          assert.equal(
+            decodeURIComponent(result.locations[0].physicalLocation.artifactLocation.uri),
+            '--fixture $(touch injected).env',
+          );
+          JS
+
       - name: Install dependencies
         run: npm ci
 
       - name: Build
         run: npm run build
+
+      - name: Verify the action bundle matches the build
+        run: git diff --exit-code -- dist/bin.mjs
 
       - name: Typecheck
         run: npm run typecheck
