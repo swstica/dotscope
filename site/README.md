@@ -31,6 +31,8 @@ The SHA-pinned workflow packages only `site/`. Pull requests package the site bu
 cannot deploy; only `main` can deploy, using the `github-pages` environment. Write
 and OIDC permissions are limited to that deployment job. Site assets use relative
 URLs so they work at the repository's `/dotscope/` base path.
+Checkout does not retain credentials, and packaging rejects symbolic links so an
+artifact cannot follow a link outside `site/`.
 
 The working install command currently points to GitHub. Once the npm package is
 published and verified, change `#install-command` to `npx dotscope` and update the
