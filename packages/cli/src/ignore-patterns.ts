@@ -1,0 +1,56 @@
+import { posix } from "node:path";
+import type { Finding } from "@dotscope/core";
+
+interface IgnorePattern {
+  readonly ruleId?: string;
+  readonly glob: string;
+}
+
+export function parseIgnoreFile(content: string): IgnorePattern[] {
+  const patterns: IgnorePattern[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const pattern = line.split("#", 1)[0]!.trim();
+    if (!pattern) continue;
+
+    const colon = pattern.indexOf(":");
+    if (colon === -1) {
+      patterns.push({ glob: pattern });
+    } else {
+      const ruleId = pattern.slice(0, colon).trim();
+      const glob = pattern.slice(colon + 1).trim();
+      if (ruleId && glob) patterns.push({ ruleId, glob });
+    }
+  }
+  return patterns;
+}
+
+export function matchesIgnore(
+  finding: Pick<Finding, "id" | "variables">,
+  patterns: readonly IgnorePattern[],
+  relativeFile?: string
+): boolean {
+  const variableGlobs: string[] = [];
+  for (const { ruleId, glob } of patterns) {
+    if (!ruleId && (glob.startsWith(".") || glob.includes("/"))) {
+      if (
+        relativeFile !== undefined &&
+        !posix.isAbsolute(relativeFile) &&
+        !relativeFile.startsWith("../") &&
+        posix.matchesGlob(
+          glob.includes("/") ? relativeFile : posix.basename(relativeFile),
+          glob.replace(/^\.\//, "")
+        )
+      ) {
+        return true;
+      }
+    } else if (!ruleId || ruleId === finding.id) {
+      variableGlobs.push(glob);
+    }
+  }
+  return (
+    finding.variables.length > 0 &&
+    finding.variables.every((variable) =>
+      variableGlobs.some((glob) => posix.matchesGlob(variable, glob))
+    )
+  );
+}
