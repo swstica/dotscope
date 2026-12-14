@@ -39,6 +39,13 @@ describe(".dotscopeignore matching", () => {
     expect(matchesIgnore({ ...finding, variables: ["TOKEN"] }, parseIgnoreFile("DEMO_*"), "DEMO_ENV")).toBe(false);
   });
 
+  it("matches dot-prefixed file and directory segments with file globs", () => {
+    const patterns = parseIgnoreFile("fixtures/**");
+    expect(matchesIgnore(finding, patterns, "fixtures/.env.demo")).toBe(true);
+    expect(matchesIgnore(finding, patterns, "fixtures/.nested/.env.demo")).toBe(true);
+    expect(matchesIgnore(finding, patterns, "other/.env.demo")).toBe(false);
+  });
+
   it("counts a merged finding once and keeps it visible unless every variable is matched", () => {
     const content = [
       `AWS_ACCESS_KEY_ID=${FAKE.awsAccessKeyId()}`,

@@ -7,6 +7,12 @@ interface IgnorePattern {
   readonly glob: string;
 }
 
+const globOptions = {
+  platform: "linux",
+  nonegate: true,
+  windowsPathsNoEscape: true,
+} as const;
+
 export function parseIgnoreFile(content: string): IgnorePattern[] {
   const patterns: IgnorePattern[] = [];
   for (const line of content.split(/\r?\n/)) {
@@ -37,9 +43,15 @@ export function matchesIgnore(
         relativeFile !== undefined &&
         !posix.isAbsolute(relativeFile) &&
         !relativeFile.startsWith("../") &&
-        posix.matchesGlob(
+        minimatch(
           glob.includes("/") ? relativeFile : posix.basename(relativeFile),
-          glob.replace(/^\.\//, "")
+          glob.replace(/^\.\//, ""),
+          {
+            ...globOptions,
+            nocase: process.platform === "darwin" || process.platform === "win32",
+            nocaseMagicOnly: true,
+            dot: true,
+          }
         )
       ) {
         return true;
@@ -52,10 +64,8 @@ export function matchesIgnore(
     finding.variables.length > 0 &&
     finding.variables.every((variable) =>
       variableGlobs.some((glob) => minimatch(variable, glob, {
-        platform: "posix",
+        ...globOptions,
         nocase: false,
-        nonegate: true,
-        windowsPathsNoEscape: true,
       }))
     )
   );

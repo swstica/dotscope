@@ -56,14 +56,14 @@ or an ancestor, stopping at the Git root (or filesystem root outside Git).
 Ignore files are not combined.
 
 ```text
-# One case-sensitive pattern per line; blank lines and # comments are ignored.
+# One pattern per line; blank lines and # comments are ignored.
 DEMO_TOKEN
 FIXTURE_*
 stripe-test-secret:PAYMENT_TEST_KEY
 fixtures/**/.env.demo
 ```
 
-Variable patterns match the entire name. Use `*`, `?`, or character classes
+Variable patterns match the entire name and are case-sensitive. Use `*`, `?`, or character classes
 such as `[0-9]` for globs. Prefix a variable pattern with
 `ruleId:` to suppress only a specific rule (the ID is `findings[].id` in JSON
 output), or use `ruleId:*` to suppress that rule for all variables. A merged
@@ -72,8 +72,9 @@ matches, unless a file pattern matches.
 
 Unscoped patterns starting with `.` or containing `/` match file paths:
 `.env.demo` matches that basename, `./test.env` matches a file beside the
-ignore file, and `**/` matches across directories. Paths are relative to the
-ignore file and use forward slashes.
+ignore file, and `**/` matches across directories. File globs also match
+dot-prefixed path segments. Paths are relative to the ignore file and use
+forward slashes.
 
 `--ignore-file <path>` selects one file for the entire scan; relative flag
 paths are resolved from the working directory. Use `--no-ignore` to audit
