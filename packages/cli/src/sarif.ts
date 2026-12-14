@@ -1,6 +1,6 @@
 import { isAbsolute, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ScanReport, Severity } from "@dotscope/core";
+import type { Finding, ScanReport, Severity } from "@dotscope/core";
 
 const LEVELS: Record<Severity, "error" | "warning" | "note"> = {
   critical: "error",
@@ -15,7 +15,10 @@ function artifactUri(file: string): string {
   return file.split(sep).map(encodeURIComponent).join("/");
 }
 
-export function formatSarif(report: ScanReport): string {
+export function formatSarif(
+  report: ScanReport,
+  verifiedByFinding?: ReadonlyMap<Finding, boolean>
+): string {
   const rules = new Map<string, { id: string; shortDescription: { text: string } }>();
   const results = report.findings.map((finding) => {
     if (!rules.has(finding.id)) {
@@ -25,6 +28,7 @@ export function formatSarif(report: ScanReport): string {
       });
     }
 
+    const verified = verifiedByFinding?.get(finding);
     return {
       ruleId: finding.id,
       level: LEVELS[finding.severity],
@@ -39,6 +43,9 @@ export function formatSarif(report: ScanReport): string {
           region: { startLine: finding.line },
         },
       }] : undefined,
+      properties: verified === undefined ? undefined : {
+        liveVerification: verified ? "verified" : "not-verified",
+      },
     };
   });
 

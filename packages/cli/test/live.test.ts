@@ -126,6 +126,36 @@ describe("opt-in live checks", () => {
     expect(exit).toBe(1);
   });
 
+  it.each([
+    [200, "verified"],
+    [403, "not-verified"],
+  ])("reports the live outcome for HTTP %i in SARIF without provider data", async (status, outcome) => {
+    const token = FAKE.githubClassicPat();
+    const otherToken = FAKE.twilioAuthToken();
+    fetchMock.mockResolvedValueOnce(Response.json(
+      { login: "synthetic-user", error: otherToken },
+      { status, headers: { "X-OAuth-Scopes": `repo, ${token}, ${otherToken}` } }
+    ));
+    const { out, err, exit } = await scan([
+      `GH_TOKEN=${token}`,
+      `TWILIO_AUTH_TOKEN=${otherToken}`,
+    ], ["--live", "--format", "sarif"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(exit).toBe(1);
+    expect(err).toContain("live GitHub GET https://api.github.com/user");
+    for (const value of [token, otherToken, "OAuth scopes", "[redacted]", "synthetic-user"]) {
+      expect(out + err).not.toContain(value);
+    }
+    const { results } = JSON.parse(out).runs[0];
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      ruleId: "github-classic-pat",
+      properties: { liveVerification: outcome },
+    });
+    expect(results[1].ruleId).toBe("twilio-auth-token");
+    expect(results[1]).not.toHaveProperty("properties");
+  });
+
   it.each([401, 403])("does not retry HTTP %i or duplicate credentials and hides the error body", async (status) => {
     const token = FAKE.githubClassicPat();
     fetchMock.mockResolvedValueOnce(Response.json({ error: token }, { status }));

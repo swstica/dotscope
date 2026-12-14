@@ -95,6 +95,8 @@ Upload `dotscope.sarif` with [GitHub's SARIF upload action](https://docs.github.
 
 The report includes rule definitions and file and line locations, but omits credential values, fingerprints, and decoded metadata. Critical and high findings map to `error`, medium to `warning`, and low and info to `note`. Diagnostics go to stderr. `--fail-on none` lets the upload step proceed when findings are present; CLI errors still exit with code `2`.
 
+With `--live`, SARIF includes the verification outcome for each checked finding, but not provider response details.
+
 ### Live scope checks
 
 Run `npx github:swstica/dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so JSON and SARIF still emit only JSON on stdout.
