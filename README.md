@@ -3,7 +3,7 @@
 Local `.env` secret impact checker CLI that inspects secrets **offline by default** and suggests the smallest safe scope for every key.
 
 - **Offline by default:** zero network requests, zero telemetry, zero runtime dependencies.
-- **Never prints raw secrets:** every finding shows a redacted fingerprint (for example `sk_live_…4f2a`).
+- **Never prints raw secrets:** table and JSON findings show a redacted fingerprint (for example `sk_live_…4f2a`); SARIF omits values entirely.
 - **Actionable output:** tells you what each secret is, what an attacker could do with it, and how to replace it with a least-privilege key.
 - **Browser exposure detection:** flags secrets placed under `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, and other client-bundled prefixes as `CRITICAL`, while recognizing publishable keys (`pk_live_`, Supabase `anon`) as safe.
 
@@ -39,7 +39,8 @@ Once dotscope is published to npm, the same commands will work with `npx dotscop
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `--json` | Output structured JSON report | `false` |
+| `--format <format>` | Output as `table`, `json`, or `sarif` | `table` |
+| `--json` | Alias for `--format json` when no explicit format is set | `false` |
 | `--live` | Opt in to read-only scope checks with supported providers | `false` |
 | `--fail-on <level>` | Threshold for exit code `1` (`info`, `low`, `medium`, `high`, `critical`, `none`) | `high` |
 | `--ignore-file <path>` | Use a specific ignore file instead of searching for `.dotscopeignore` | auto-discover |
@@ -82,9 +83,23 @@ without suppressions. Suppressed findings are excluded from the output details,
 `--fail-on` threshold and `--live` checks. The table shows their count, and
 JSON reports it as `summary.suppressedFindings`.
 
+### GitHub Code Scanning
+
+From the checkout root, export SARIF 2.1.0 for files you want to scan:
+
+```bash
+npx github:swstica/dotscope --format sarif --fail-on none .env > dotscope.sarif
+```
+
+Upload `dotscope.sarif` with [GitHub's SARIF upload action](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github). Use repository-relative paths for GitHub to match findings to source files; never commit a file that contains real credentials just to make it appear in Code Scanning.
+
+The report includes rule definitions and file and line locations, but omits credential values, fingerprints, and decoded metadata. Critical and high findings map to `error`, medium to `warning`, and low and info to `note`. Diagnostics go to stderr. `--fail-on none` lets the upload step proceed when findings are present; CLI errors still exit with code `2`.
+
+With `--live`, SARIF includes the verification outcome for each checked finding, but not provider response details.
+
 ### Live scope checks
 
-Run `npx github:swstica/dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so `--json` still emits only JSON on stdout.
+Run `npx github:swstica/dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so JSON and SARIF still emit only JSON on stdout.
 
 | Provider | Read-only request | What it verifies |
 | --- | --- | --- |
@@ -124,7 +139,7 @@ Tools like **gitleaks** and **trufflehog** find secrets leaked into git commits 
 ```text
 packages/
   core/   @dotscope/core — zero-dep, environment-agnostic parser, rules & analyzers
-  cli/    @dotscope/cli  — Node CLI source (table + JSON + exit codes + opt-in live checks)
+  cli/    @dotscope/cli  — Node CLI source (table, JSON, SARIF, exit codes & opt-in live checks)
 docs/
   THREAT_MODEL.md
 ```

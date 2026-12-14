@@ -129,10 +129,11 @@ export async function verifyFindings(
   report: ScanReport,
   inputs: readonly ScanFileInput[],
   announce: (text: string) => void
-): Promise<void> {
+): Promise<ReadonlyMap<Finding, boolean>> {
   const entriesByFile = new Map(inputs.map((input) => [input.file, parseEnv(input.content).entries]));
   const request = createLiveRequest(announce);
   const results = new Map<string, LiveResult>();
+  const verifiedByFinding = new Map<Finding, boolean>();
   const cached = async (key: string, check: () => Promise<LiveResult> | LiveResult) => {
     const existing = results.get(key);
     if (existing) return existing;
@@ -153,7 +154,9 @@ export async function verifyFindings(
       if (!token) continue;
       result = await cached(JSON.stringify([provider, token]), () => checkBearer(request, provider, finding, token));
     }
+    verifiedByFinding.set(finding, result.verified);
     if (result.verified) finding.confidence = "verified";
     (finding.notes ??= []).push(`Live ${result.verified ? "verified" : "not verified"}: ${result.message}`);
   }
+  return verifiedByFinding;
 }

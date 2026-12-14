@@ -6,13 +6,15 @@ import {
   SEVERITY_ORDER,
   scanFiles,
   shouldFail,
+  type Finding,
   type ScanFileInput,
   type ScanOptions,
   type Severity,
 } from "@dotscope/core";
-import { formatJson, formatTable } from "./format.js";
+import { formatJson, formatTable, sanitizeTerminal } from "./format.js";
 import { loadIgnore } from "./ignore.js";
 import { verifyFindings } from "./live.js";
+import { formatSarif } from "./sarif.js";
 
 export interface CliIO {
   cwd?: string;
@@ -34,7 +36,8 @@ Arguments:
                         (skipping .env.example, .env.sample, .env.template).
 
 Options:
-  --json                Output machine-readable JSON report
+  --format <format>     Output format: table, json, sarif (default: table)
+  --json                Alias for --format json when --format is not set
   --live                Opt in to read-only scope checks with supported providers
   --fail-on <severity>  Exit with code 1 if any finding is >= severity
                         Values: info, low, medium, high, critical, none (default: high)
@@ -94,6 +97,7 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
       args: [...argv],
       allowPositionals: true,
       options: {
+        format: { type: "string" },
         json: { type: "boolean", default: false },
         live: { type: "boolean", default: false },
         "fail-on": { type: "string", default: "high" },
@@ -119,6 +123,12 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
   if (parsed.values.version) {
     stdout(`${CORE_VERSION}\n`);
     return 0;
+  }
+
+  const format = parsed.values.format ?? (parsed.values.json ? "json" : "table");
+  if (format !== "table" && format !== "json" && format !== "sarif") {
+    stderr(`dotscope: invalid --format value "${sanitizeTerminal(format)}". Expected one of: table, json, sarif.\n`);
+    return 2;
   }
 
   const failOn = parseFailOn(parsed.values["fail-on"]);
@@ -171,11 +181,16 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
     nowMs: io.nowMs,
     scannedAt: io.scannedAt,
   });
-  const { json, live, color, "no-color": noColor } = parsed.values;
+  const { live, color, "no-color": noColor } = parsed.values;
   const exitCode = failOn !== "none" && shouldFail(report, failOn) ? 1 : 0;
 
-  function finish(): number {
-    if (json) {
+  function finish(verifiedByFinding?: ReadonlyMap<Finding, boolean>): number {
+    if (format === "sarif") {
+      for (const warning of report.warnings) {
+        stderr(`dotscope: line ${warning.line}: ${sanitizeTerminal(warning.message)}\n`);
+      }
+      stdout(formatSarif(report, verifiedByFinding));
+    } else if (format === "json") {
       stdout(formatJson(report));
     } else {
       const useColor =
