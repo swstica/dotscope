@@ -1,0 +1,68 @@
+import { join } from "node:path";
+import { CORE_VERSION, scanFiles } from "@dotscope/core";
+import { describe, expect, it } from "vitest";
+import { FAKE, makeJwt } from "../../core/test/fixtures.js";
+import { formatSarif } from "../src/sarif.js";
+
+describe("formatSarif", () => {
+  it("maps all severities to SARIF levels and defines each referenced rule once", () => {
+    const file = join("test data", ".env#fake");
+    const testSecret = FAKE.stripeTestSecret();
+    const report = scanFiles([{
+      file,
+      content: [
+        `VITE_TEST=${testSecret}`,
+        `GITHUB_TOKEN=${FAKE.githubClassicPat()}`,
+        `STRIPE_RESTRICTED=${FAKE.stripeLiveRestricted()}`,
+        `STRIPE_TEST=${testSecret}`,
+        `STRIPE_PUBLIC=${FAKE.stripePublishableLive()}`,
+      ].join("\n"),
+    }]);
+    const sarif = JSON.parse(formatSarif(report));
+    expect(sarif.version).toBe("2.1.0");
+    expect(sarif.$schema).toBe("https://json.schemastore.org/sarif-2.1.0.json");
+    expect(sarif.runs).toHaveLength(1);
+    const { tool, results } = sarif.runs[0];
+    expect(tool.driver).toMatchObject({ name: "dotscope", version: CORE_VERSION });
+    expect(results.map((result: { level: string }) => result.level)).toEqual([
+      "error", "error", "warning", "note", "note",
+    ]);
+    expect(tool.driver.rules.map((rule: { id: string }) => rule.id)).toEqual([
+      ...new Set(report.findings.map((finding) => finding.id)),
+    ]);
+    expect(results).toEqual(report.findings.map((finding) => ({
+      ruleId: finding.id,
+      level: expect.any(String),
+      message: { text: expect.stringContaining("Value omitted.") },
+      locations: [{
+        physicalLocation: {
+          artifactLocation: { uri: "test%20data/.env%23fake" },
+          region: { startLine: finding.line },
+        },
+      }],
+    })));
+    expect(results[0].message.text).toContain("public environment variable");
+  });
+
+  it("does not serialize raw values, masked fingerprints, or decoded credential data", () => {
+    const fakeSecret = FAKE.githubClassicPat();
+    const jwt = makeJwt({ iss: fakeSecret, role: "admin" });
+    const password = "SyntheticDatabasePassword123";
+    const report = scanFiles([{
+      content: `GITHUB_TOKEN=${fakeSecret}\nAUTH_TOKEN=${jwt}\nDATABASE_URL=postgres://${password}:${password}@db.example.test/app\n`,
+    }]);
+    expect(report.findings).toHaveLength(3);
+    const output = formatSarif(report);
+    for (const value of [fakeSecret, jwt, password, ...report.findings.map((finding) => finding.redactedValue)]) {
+      expect(output).not.toContain(value);
+    }
+    expect(JSON.parse(output).runs[0].results[0]).not.toHaveProperty("locations");
+  });
+
+  it("emits an empty run for a clean scan", () => {
+    expect(JSON.parse(formatSarif(scanFiles([]))).runs).toEqual([{
+      tool: { driver: { name: "dotscope", version: CORE_VERSION, rules: [] } },
+      results: [],
+    }]);
+  });
+});
