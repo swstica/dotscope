@@ -50,6 +50,34 @@ describe("CLI finding suppression", () => {
     expect(report.summary).toMatchObject({ totalEntries: 1, totalFindings: 0, suppressedFindings: 1 });
   });
 
+  it("excludes ignored files and variables from SARIF results and rules", () => {
+    const visible = FAKE.stripeTestSecret();
+    const suppressed = FAKE.stripeLiveSecret();
+    writeFileSync(join(dir, ".env"), `DEMO_STRIPE=${suppressed}\nVISIBLE_TEST=${visible}\n`);
+    writeFileSync(join(dir, ".env.ignored"), `GITHUB_TOKEN=${fakeToken}\n`);
+    writeFileSync(join(dir, ".dotscopeignore"), "stripe-live-secret:DEMO_*\n.env.ignored\n");
+
+    const { code, out, err } = run(["--format", "sarif"]);
+    expect(code).toBe(0);
+    expect(err).toBe("");
+    for (const value of [visible, suppressed, fakeToken, ".env.ignored"]) {
+      expect(out).not.toContain(value);
+    }
+    const sarif = JSON.parse(out);
+    expect(sarif.version).toBe("2.1.0");
+    const { tool, results } = sarif.runs[0];
+    expect(tool.driver.rules.map(({ id }: { id: string }) => id)).toEqual(["stripe-test-secret"]);
+    expect(results).toMatchObject([{
+      ruleId: "stripe-test-secret",
+      locations: [{
+        physicalLocation: {
+          artifactLocation: { uri: ".env" },
+          region: { startLine: 2 },
+        },
+      }],
+    }]);
+  });
+
   it("finds project-root globs from nested scans and prefers per-directory ignore files", () => {
     const app = join(dir, "app");
     const other = join(dir, "other");
