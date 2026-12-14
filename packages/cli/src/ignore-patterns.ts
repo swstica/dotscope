@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { Finding } from "@dotscope/core";
+import { minimatch } from "minimatch";
 
 interface IgnorePattern {
   readonly ruleId?: string;
@@ -50,7 +51,12 @@ export function matchesIgnore(
   return (
     finding.variables.length > 0 &&
     finding.variables.every((variable) =>
-      variableGlobs.some((glob) => posix.matchesGlob(variable, glob))
+      variableGlobs.some((glob) => minimatch(variable, glob, {
+        platform: "posix",
+        nocase: false,
+        nonegate: true,
+        windowsPathsNoEscape: true,
+      }))
     )
   );
 }

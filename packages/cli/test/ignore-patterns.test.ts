@@ -21,6 +21,13 @@ describe(".dotscopeignore matching", () => {
     expect(matchesIgnore({ ...finding, variables: ["OTHER_KEY_SUFFIX"] }, patterns)).toBe(false);
   });
 
+  it("matches variable globs case-sensitively, including character classes", () => {
+    const patterns = parseIgnoreFile("DEMO_[A-Z]*");
+    expect(matchesIgnore(finding, patterns)).toBe(true);
+    expect(matchesIgnore({ ...finding, variables: ["demo_TOKEN"] }, patterns)).toBe(false);
+    expect(matchesIgnore({ ...finding, variables: ["DEMO_tOKEN"] }, patterns)).toBe(false);
+  });
+
   it("matches hidden file names and relative path globs without matching outside the ignore directory", () => {
     expect(matchesIgnore(finding, parseIgnoreFile(".env.*"), "app/.env.demo")).toBe(true);
     const patterns = parseIgnoreFile("apps/**/.env.demo\n./test.env");
