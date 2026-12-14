@@ -162,7 +162,11 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
   return merged;
 }
 
-function buildSummary(totalEntries: number, findings: Finding[]): ScanSummary {
+function buildSummary(
+  totalEntries: number,
+  findings: Finding[],
+  suppressedFindings: number
+): ScanSummary {
   const counts: Record<Severity, number> = {
     critical: 0,
     high: 0,
@@ -189,6 +193,7 @@ function buildSummary(totalEntries: number, findings: Finding[]): ScanSummary {
   return {
     totalEntries,
     totalFindings: findings.length,
+    suppressedFindings,
     counts,
     highestSeverity,
     publicExposures,
@@ -248,10 +253,16 @@ export function scanFiles(
   }
 
   const paired = mergePairedFindings(allTagged);
+  let suppressedFindings = 0;
   const findings = paired
     .map(({ finding, secretVariables }) =>
       applyPublicPrefixCheck(finding, secretVariables)
     )
+    .filter((finding) => {
+      if (!options.ignore?.(finding)) return true;
+      suppressedFindings++;
+      return false;
+    })
     .sort((a, b) => {
       const sevDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
       if (sevDiff !== 0) return sevDiff;
@@ -266,7 +277,7 @@ export function scanFiles(
     files: fileNames,
     findings,
     warnings: allWarnings,
-    summary: buildSummary(totalEntries, findings),
+    summary: buildSummary(totalEntries, findings, suppressedFindings),
   };
 }
 

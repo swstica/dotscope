@@ -117,6 +117,7 @@ export interface Finding {
 export interface ScanSummary {
   totalEntries: number;
   totalFindings: number;
+  suppressedFindings: number;
   counts: Record<Severity, number>;
   highestSeverity: Severity | null;
   publicExposures: number;
@@ -137,6 +138,7 @@ export interface ScanFileInput {
 }
 
 export interface ScanOptions {
+  ignore?: (finding: Readonly<Finding>) => boolean;
   /** Override current timestamp (ms) for deterministic JWT expiry checks in tests. */
   nowMs?: number;
   /** Override scannedAt ISO string for deterministic reports in tests. */
