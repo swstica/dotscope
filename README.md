@@ -148,6 +148,15 @@ The root `dotscope` package bundles the CLI and core into one executable with no
 
 ## Development
 
+### Landing page
+
+The shareable landing page lives in [`site/`](./site/README.md) and deploys to
+[GitHub Pages](https://swstica.github.io/dotscope/) after Pages is enabled with
+GitHub Actions as its source. It uses static HTML, CSS, and JavaScript with no
+build step or external assets.
+
+### CLI
+
 ```bash
 npm install
 npm run build
