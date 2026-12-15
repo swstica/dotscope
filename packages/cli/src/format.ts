@@ -108,9 +108,16 @@ function renderSummaryTable(findings: readonly Finding[], color: boolean): strin
 function renderFindingDetail(f: Finding, index: number, color: boolean): string {
   const location = f.file ? `${sanitizeTerminal(f.file)}:${f.line}` : `line ${f.line}`;
   const title = `${index + 1}. [${f.severity.toUpperCase()}] ${sanitizeTerminal(f.variable)} — ${sanitizeTerminal(f.provider)} ${sanitizeTerminal(f.keyType)}`;
+  const value = `Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`;
   const lines: string[] = [
     paint(title, ANSI.bold, color),
-    `   Location:  ${location}  |  Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`,
+    ...(f.locations ? [
+      `   ${value}`,
+      "   Locations:",
+      ...f.locations.map(({ file, line, variable }) =>
+        `     ${file ? `${sanitizeTerminal(file)}:${line}` : `line ${line}`}  ${sanitizeTerminal(variable)}`
+      ),
+    ] : [`   Location:  ${location}  |  ${value}`]),
     `   Impact:    ${sanitizeTerminal(f.impact)}`,
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`,
   ];

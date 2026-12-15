@@ -20,6 +20,7 @@ export {
   type ConnectionStringMetadata,
   type EnvEntry,
   type Finding,
+  type FindingLocation,
   type JwtMetadata,
   type ParseResult,
   type ParseWarning,
