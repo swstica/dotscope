@@ -9,23 +9,23 @@ Local `.env` secret impact checker CLI that inspects secrets **offline by defaul
 
 ## Quick Start
 
-With Node.js 22.12 or later, run directly from GitHub without cloning:
+With Node.js 22.12 or later, run it straight from npm without installing:
 
 ```bash
 # Inspect .env* files in the current directory
-npx github:swstica/dotscope
+npx dotscope
 
 # Inspect specific files
-npx github:swstica/dotscope .env .env.local
+npx dotscope .env .env.local
 
 # Machine-readable JSON output
-npx github:swstica/dotscope --json .env
+npx dotscope --json .env
 
 # Fail CI on medium or higher findings (default: high)
-npx github:swstica/dotscope --fail-on medium .env
+npx dotscope --fail-on medium .env
 ```
 
-Once dotscope is published to npm, the same commands will work with `npx dotscope`.
+To run the latest code from GitHub instead, use `npx github:swstica/dotscope`. In CI, pin a version (`npx dotscope@0.1.0`) so a new release can't change your results unexpectedly.
 
 ### Exit Codes
 
@@ -88,7 +88,7 @@ JSON reports it as `summary.suppressedFindings`.
 From the checkout root, export SARIF 2.1.0 for files you want to scan:
 
 ```bash
-npx github:swstica/dotscope --format sarif --fail-on none .env > dotscope.sarif
+npx dotscope --format sarif --fail-on none .env > dotscope.sarif
 ```
 
 Upload `dotscope.sarif` with [GitHub's SARIF upload action](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github). Use repository-relative paths for GitHub to match findings to source files; never commit a file that contains real credentials just to make it appear in Code Scanning.
@@ -99,7 +99,7 @@ With `--live`, SARIF includes the verification outcome for each checked finding,
 
 ### Live scope checks
 
-Run `npx github:swstica/dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so JSON and SARIF still emit only JSON on stdout.
+Run `npx dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so JSON and SARIF still emit only JSON on stdout.
 
 | Provider | Read-only request | What it verifies |
 | --- | --- | --- |

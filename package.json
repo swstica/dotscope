@@ -20,7 +20,7 @@
     "least-privilege"
   ],
   "bin": {
-    "dotscope": "./dist/bin.mjs"
+    "dotscope": "dist/bin.mjs"
   },
   "files": [
     "dist/bin.mjs"
