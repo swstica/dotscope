@@ -271,11 +271,20 @@ var KNOWN_PREFIXES = [
   "sk-ant-admin-",
   "sk-ant-api-",
   "github_pat_",
+  "lin_oauth_",
+  "lin_api_",
+  "sntryu_",
+  "sntrys_",
+  "sntrym_",
   "sk-svcacct-",
   "sk-admin-",
   "sb_secret_",
   "sb_publishable_",
   "sk-proj-",
+  "pdl_live_apikey_",
+  "pdl_sdbx_apikey_",
+  "rzp_live_",
+  "rzp_test_",
   "sk_live_",
   "sk_test_",
   "rk_live_",
@@ -294,6 +303,16 @@ var KNOWN_PREFIXES = [
   "AKIA",
   "ASIA",
   "AIza",
+  "AQ.",
+  "cfk_",
+  "cfut_",
+  "cfat_",
+  "phx_",
+  "phc_",
+  "A21AA",
+  "re_",
+  "AAAAAAAAAAAAAAAAAAAAAA",
+  "eyJVc2VySUQiOi",
   "SG.",
   "SK",
   "AC",
@@ -366,9 +385,346 @@ function redactSecret(value) {
   return `${trimmed.slice(0, 4)}\u2026${trimmed.slice(-4)}`;
 }
 
+// packages/core/dist/analyzers/heuristic.js
+var SECRET_NAME_PATTERN = /(^|_)(SECRET|TOKEN|API_KEY|APIKEY|PRIVATE_KEY|PASSWORD|PASSWD|AUTH_KEY|AUTH_TOKEN|ACCESS_KEY|ACCESS_TOKEN|CLIENT_SECRET|SIGNING_KEY|ENCRYPTION_KEY|WEBHOOK_SECRET|MASTER_KEY|BEARER)$/i;
+var IGNORE_NAME_PATTERN = /(^|_)(URL|URI|HOST|HOSTNAME|PORT|EMAIL|REGION|ENV|ENVIRONMENT|MODE|DEBUG|LOG_LEVEL|TIMEOUT|ENABLED|DISABLE|PATH|DIR|FILE|PUBLIC_KEY|PUBLISHABLE|VERSION|NAME|TITLE|LOCALE|TZ|TIMEZONE)$/i;
+var PLACEHOLDER_PATTERNS = [
+  /^(your|my|example|sample|test|dummy|fake|placeholder|changeme|replace[_-]?me|insert[_-]?here|todo|none|null|undefined|true|false)/i,
+  /^<.*>$/,
+  /^\$\{.*\}$/,
+  /^x{6,}$/i,
+  /^0{8,}$/,
+  /^\*{4,}$/
+];
+function shannonEntropy(input) {
+  if (input.length === 0)
+    return 0;
+  const counts = /* @__PURE__ */ new Map();
+  for (const ch of input) {
+    counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  }
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const p = count / input.length;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+function isPlaceholder(value) {
+  const trimmed = value.trim();
+  if (trimmed.length < 12)
+    return true;
+  if (/\s/.test(trimmed))
+    return true;
+  return PLACEHOLDER_PATTERNS.some((re) => re.test(trimmed));
+}
+function countCharClasses(value) {
+  let classes = 0;
+  if (/[a-z]/.test(value))
+    classes++;
+  if (/[A-Z]/.test(value))
+    classes++;
+  if (/[0-9]/.test(value))
+    classes++;
+  if (/[^A-Za-z0-9]/.test(value))
+    classes++;
+  return classes;
+}
+function analyzeHeuristic(entry, file) {
+  if (IGNORE_NAME_PATTERN.test(entry.key)) {
+    return null;
+  }
+  if (!SECRET_NAME_PATTERN.test(entry.key)) {
+    return null;
+  }
+  if (isPlaceholder(entry.value)) {
+    return null;
+  }
+  const trimmed = entry.value.trim();
+  const entropy = shannonEntropy(trimmed);
+  const classes = countCharClasses(trimmed);
+  const looksSecret = trimmed.length >= 16 && entropy >= 3.2 || trimmed.length >= 12 && classes >= 3 && entropy >= 2.8;
+  if (!looksSecret) {
+    return null;
+  }
+  return {
+    id: "heuristic-generic-secret",
+    variable: entry.key,
+    variables: [entry.key],
+    file,
+    line: entry.line,
+    redactedValue: redactSecret(trimmed),
+    provider: "Generic",
+    keyType: "High-entropy secret (heuristic)",
+    severity: "medium",
+    baseSeverity: "medium",
+    confidence: "likely",
+    secretClass: "secret",
+    publicExposure: false,
+    impact: "Unrecognized credential with secret-like variable name and high entropy. If leaked, it could grant unauthorized access to whichever service consumes it.",
+    smallestSafeScope: "Confirm which service uses this secret, scope it to minimum required permissions, and keep it out of client bundles and git history.",
+    fixSteps: [
+      "Verify which service or internal component reads this environment variable.",
+      "Ensure the secret is never exposed under a public frontend prefix or committed to git.",
+      "Rotate it with a newly generated high-entropy value if it was ever exposed."
+    ],
+    notes: [`Matched by variable name + Shannon entropy (${entropy.toFixed(2)} bits/char).`]
+  };
+}
+
+// packages/core/dist/analyzers/jwt.js
+var BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function decodeBase64UrlToString(segment) {
+  if (!/^[A-Za-z0-9_-]+$/.test(segment)) {
+    return null;
+  }
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(segment.length / 4) * 4, "=");
+  const bytes = [];
+  for (let i = 0; i < padded.length; i += 4) {
+    const c1 = BASE64_CHARS.indexOf(padded[i] ?? "");
+    const c2 = BASE64_CHARS.indexOf(padded[i + 1] ?? "");
+    const c3 = padded[i + 2] === "=" ? -1 : BASE64_CHARS.indexOf(padded[i + 2] ?? "");
+    const c4 = padded[i + 3] === "=" ? -1 : BASE64_CHARS.indexOf(padded[i + 3] ?? "");
+    if (c1 === -1 || c2 === -1 || padded[i + 2] !== "=" && c3 === -1 || padded[i + 3] !== "=" && c4 === -1) {
+      return null;
+    }
+    bytes.push(c1 << 2 | c2 >> 4);
+    if (c3 !== -1) {
+      bytes.push((c2 & 15) << 4 | c3 >> 2);
+    }
+    if (c4 !== -1) {
+      bytes.push((c3 & 3) << 6 | c4);
+    }
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+  } catch {
+    return null;
+  }
+}
+function decodeJwtInternal(token, nowMs = Date.now()) {
+  const parts = token.trim().split(".");
+  if (parts.length !== 3) {
+    return null;
+  }
+  const [headerSeg, payloadSeg, sigSeg] = parts;
+  if (!headerSeg || !payloadSeg || !sigSeg) {
+    return null;
+  }
+  const headerStr = decodeBase64UrlToString(headerSeg);
+  const payloadStr = decodeBase64UrlToString(payloadSeg);
+  if (!headerStr || !payloadStr) {
+    return null;
+  }
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(headerStr);
+    payload = JSON.parse(payloadStr);
+  } catch {
+    return null;
+  }
+  if (typeof header !== "object" || header === null || Array.isArray(header) || typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return null;
+  }
+  const h = header;
+  const p = payload;
+  if (typeof h.alg !== "string" && typeof h.typ !== "string") {
+    return null;
+  }
+  const exp = typeof p.exp === "number" ? p.exp : void 0;
+  const nowSec = Math.floor(nowMs / 1e3);
+  const oneYearSec = 365 * 24 * 60 * 60;
+  const isExpired = exp !== void 0 ? exp < nowSec : false;
+  const missingExp = exp === void 0;
+  const expiresFarFuture = exp !== void 0 ? exp - nowSec > oneYearSec : false;
+  const role = typeof p.role === "string" ? p.role : void 0;
+  const scope = typeof p.scope === "string" ? p.scope : typeof p.scp === "string" ? p.scp : Array.isArray(p.scp) ? p.scp.filter((s) => typeof s === "string").join(" ") : void 0;
+  const iss = typeof p.iss === "string" ? p.iss : void 0;
+  const aud = typeof p.aud === "string" ? p.aud : Array.isArray(p.aud) ? p.aud.filter((a) => typeof a === "string") : void 0;
+  return {
+    meta: {
+      alg: typeof h.alg === "string" ? h.alg : void 0,
+      role,
+      scope,
+      iss,
+      aud,
+      exp,
+      isExpired,
+      expiresFarFuture,
+      missingExp
+    },
+    hasSupabaseRef: typeof p.ref === "string"
+  };
+}
+function decodeJwt(token, nowMs = Date.now()) {
+  return decodeJwtInternal(token, nowMs)?.meta ?? null;
+}
+function analyzeJwt(entry, file, nowMs = Date.now()) {
+  const decoded = decodeJwtInternal(entry.value, nowMs);
+  if (!decoded) {
+    return null;
+  }
+  const jwt = decoded.meta;
+  const isSupabase = jwt.iss === "supabase" || (jwt.iss?.toLowerCase().includes("supabase") ?? false) || decoded.hasSupabaseRef && (jwt.role === "service_role" || jwt.role === "anon");
+  if (isSupabase && jwt.role === "service_role") {
+    return {
+      id: "supabase-service-role-jwt",
+      variable: entry.key,
+      variables: [entry.key],
+      file,
+      line: entry.line,
+      redactedValue: redactSecret(entry.value),
+      provider: "Supabase",
+      keyType: "Service-role JWT (role: service_role)",
+      severity: "critical",
+      baseSeverity: "critical",
+      confidence: "certain",
+      secretClass: "secret",
+      publicExposure: false,
+      impact: "Bypasses Supabase Row Level Security (RLS) completely. Anyone with this JWT can read, modify, and delete every table, storage bucket, and user in the project.",
+      smallestSafeScope: "Keep strictly in trusted server code (Edge Functions / API routes). In browser/mobile clients, use the anon/publishable key paired with Row Level Security policies.",
+      fixSteps: [
+        "Verify this key is never referenced in frontend code or public env prefixes.",
+        "Use the Supabase anon/publishable key in client apps and enforce RLS on all tables.",
+        "Rotate the JWT secret / service_role key in Supabase Dashboard -> Project Settings -> API if leaked."
+      ],
+      createKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
+      revokeKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
+      docUrl: "https://supabase.com/docs/guides/api/api-keys",
+      lastVerified: "2026-12-09",
+      notes: jwt.expiresFarFuture ? ["JWT expires more than 1 year in the future (standard for Supabase project keys)."] : void 0,
+      jwt
+    };
+  }
+  if (isSupabase && jwt.role === "anon") {
+    return {
+      id: "supabase-anon-jwt",
+      variable: entry.key,
+      variables: [entry.key],
+      file,
+      line: entry.line,
+      redactedValue: redactSecret(entry.value),
+      provider: "Supabase",
+      keyType: "Anon public JWT (role: anon)",
+      severity: "info",
+      baseSeverity: "info",
+      confidence: "certain",
+      secretClass: "publishable",
+      publicExposure: false,
+      impact: "Designed for public browser/mobile use. Security depends on Row Level Security (RLS) policies on your Supabase tables.",
+      smallestSafeScope: "Safe in public frontend env vars as long as Row Level Security (RLS) is enabled on every table.",
+      fixSteps: [
+        "Confirm Row Level Security (RLS) is enabled on all public-schema tables in Supabase."
+      ],
+      createKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
+      revokeKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
+      docUrl: "https://supabase.com/docs/guides/api/api-keys",
+      lastVerified: "2026-12-09",
+      jwt
+    };
+  }
+  const notes = [];
+  const hasPrivilegedRole = jwt.role !== void 0 && /^(admin|superadmin|superuser|root|owner|service_role|system)$/i.test(jwt.role);
+  const hasWildcardScope = jwt.scope !== void 0 && /(^|\s)(\*|all|admin|root|write:\*)(\s|$)/i.test(jwt.scope);
+  let severity = "medium";
+  if (hasPrivilegedRole || hasWildcardScope) {
+    severity = "critical";
+  } else if (jwt.missingExp || jwt.expiresFarFuture) {
+    severity = "high";
+  } else if (jwt.isExpired) {
+    severity = "low";
+  }
+  if (jwt.role)
+    notes.push(`JWT role claim: "${jwt.role}".`);
+  if (jwt.scope)
+    notes.push(`JWT scope claim: "${jwt.scope}".`);
+  if (jwt.iss)
+    notes.push(`JWT issuer: "${jwt.iss}".`);
+  if (jwt.missingExp)
+    notes.push("JWT has no exp (expiration) claim \u2014 it never expires.");
+  if (jwt.expiresFarFuture)
+    notes.push("JWT expires more than 1 year in the future.");
+  if (jwt.isExpired)
+    notes.push("JWT appears expired based on its exp claim.");
+  const impact = hasPrivilegedRole ? `Privileged JWT (role: ${jwt.role}) grants administrative access to the target service${jwt.iss ? ` (${jwt.iss})` : ""}.` : hasWildcardScope ? `JWT carries broad/wildcard scopes (${jwt.scope}) on ${jwt.iss ?? "the target service"}.` : `Static JWT bearer token stored in .env${jwt.missingExp ? " with no expiration" : ""}. Anyone with it can authenticate as the token subject until revoked or expired.`;
+  return {
+    id: "generic-jwt",
+    variable: entry.key,
+    variables: [entry.key],
+    file,
+    line: entry.line,
+    redactedValue: redactSecret(entry.value),
+    provider: "JWT",
+    keyType: hasPrivilegedRole ? `Privileged JWT (role: ${jwt.role})` : hasWildcardScope ? "Wildcard-scope JWT" : "Static JWT bearer token",
+    severity,
+    baseSeverity: severity,
+    confidence: "certain",
+    secretClass: "secret",
+    publicExposure: false,
+    impact,
+    smallestSafeScope: "Mint short-lived JWTs (minutes/hours) at runtime with explicit exp and minimal scopes instead of storing static tokens in .env.",
+    fixSteps: [
+      "Replace static JWTs in .env with runtime token exchange (OAuth client credentials or short-lived service tokens).",
+      "Ensure newly minted tokens include an exp claim and the narrowest role/scope required.",
+      "Rotate the signing secret or revoke this token if it was exposed."
+    ],
+    notes: notes.length > 0 ? notes : void 0,
+    jwt
+  };
+}
+
 // packages/core/dist/rules/providers.js
 var LAST_VERIFIED = "2026-12-09";
 var PROVIDER_RULES = [
+  // Clerk uses the same sk_/pk_ prefixes as Stripe.
+  {
+    id: "clerk-secret-key",
+    provider: "Clerk",
+    keyType: "Backend API secret key (sk_live_ / sk_test_)",
+    pattern: /^sk_(?:live|test)_[A-Za-z0-9_-]{24,}$/,
+    keyNamePattern: /(?:^|_)CLERK_(?:API_)?SECRET_KEY$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can authenticate to a Clerk instance's Backend API and read or administer users and sessions in that instance.",
+    smallestSafeScope: "Keep the secret server-side, use a separate development instance outside production, and give clients only the publishable key.",
+    fixSteps: [
+      "Rotate the secret for the affected instance and review recent administrative activity."
+    ],
+    createKeyUrl: "https://dashboard.clerk.com/",
+    revokeKeyUrl: "https://dashboard.clerk.com/",
+    docUrl: "https://clerk.com/docs/guides/development/clerk-environment-variables",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "clerk-publishable-key",
+    provider: "Clerk",
+    keyType: "Publishable key (pk_live_ / pk_test_)",
+    pattern: /^pk_(?:live|test)_[A-Za-z0-9+/_-]{12,}={0,2}$/,
+    validator: (value) => {
+      try {
+        const host = atob(value.slice(8).replace(/-/g, "+").replace(/_/g, "/"));
+        return /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}\$$/.test(host);
+      } catch {
+        return false;
+      }
+    },
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact: "Identifies the Clerk Frontend API host. It does not authorize administrative Backend API calls.",
+    smallestSafeScope: "Use the publishable key for the intended Clerk instance in frontend code; retain the secret key only on the server.",
+    fixSteps: [
+      "Verify that the production frontend points at the intended Clerk instance."
+    ],
+    createKeyUrl: "https://dashboard.clerk.com/",
+    revokeKeyUrl: "https://dashboard.clerk.com/",
+    docUrl: "https://clerk.com/docs/guides/how-clerk-works/overview",
+    lastVerified: LAST_VERIFIED
+  },
   // 1. Stripe
   {
     id: "stripe-live-secret",
@@ -841,6 +1197,27 @@ var PROVIDER_RULES = [
     docUrl: "https://cloud.google.com/docs/authentication/api-keys",
     lastVerified: LAST_VERIFIED
   },
+  {
+    id: "google-authorization-key",
+    provider: "Google / Firebase",
+    keyType: "Google authorization key (AQ.)",
+    pattern: /^AQ\.[0-9A-Za-z_-]{40,200}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Authenticates as the bound Google Cloud service account on supported APIs, such as Gemini. Use can consume project quota and incur charges; access depends on API restrictions and the account's IAM permissions.",
+    smallestSafeScope: "Restrict the key to the one API your app calls, such as the Gemini API. Bind it to a dedicated service account with only the IAM permissions needed; prefer short-lived credentials for supported production workloads.",
+    fixSteps: [
+      "Inspect the key's API restrictions and the bound service account's IAM roles in Google Cloud Console.",
+      "Create a restricted replacement on a dedicated least-privilege service account and store it on the server.",
+      "Deploy the replacement and delete the old key."
+    ],
+    createKeyUrl: "https://console.cloud.google.com/apis/credentials",
+    revokeKeyUrl: "https://console.cloud.google.com/apis/credentials",
+    docUrl: "https://cloud.google.com/docs/authentication/api-keys",
+    lastVerified: LAST_VERIFIED
+  },
   // 8. Slack
   {
     id: "slack-user-token",
@@ -994,6 +1371,477 @@ var PROVIDER_RULES = [
     docUrl: "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
     lastVerified: LAST_VERIFIED
   },
+  // 11. Resend
+  {
+    id: "resend-api-key",
+    provider: "Resend",
+    keyType: "API key (re_)",
+    pattern: /^re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can send email from an authorized domain, risking abuse and damage to sender reputation. Full-access keys can also manage resources such as domains and API keys.",
+    smallestSafeScope: "Use a Sending access key restricted to the single verified domain your app sends from, rather than a Full access key.",
+    fixSteps: [
+      "Create a Sending access key in Resend and select the sending domain.",
+      "Deploy it to the server and delete the old key."
+    ],
+    createKeyUrl: "https://resend.com/api-keys",
+    revokeKeyUrl: "https://resend.com/api-keys",
+    docUrl: "https://resend.com/docs/dashboard/api-keys/introduction",
+    lastVerified: LAST_VERIFIED
+  },
+  // 12. Upstash
+  {
+    id: "upstash-redis-rest-token",
+    provider: "Upstash",
+    keyType: "Redis REST token",
+    pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
+    keyNamePattern: /(?:^|_)(?:UPSTASH_REDIS_(?:REST_)?|KV_REST_API_)(?:READ_?ONLY_)?TOKEN$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can read data from the associated Redis database. A Standard token can also modify or delete data and run administrative commands.",
+    smallestSafeScope: "Use a Read Only token for read-only workloads; confirm its access in the Upstash Console rather than relying on the variable name. For narrower access or writes, issue a Redis ACL REST token limited to the commands and keys your service needs.",
+    fixSteps: [
+      "Check the Redis database's REST token type in the Upstash Console.",
+      "Deploy a scoped replacement and rotate the exposed credential."
+    ],
+    createKeyUrl: "https://console.upstash.com/redis",
+    revokeKeyUrl: "https://console.upstash.com/redis",
+    docUrl: "https://upstash.com/docs/redis/features/restapi",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "upstash-qstash-token",
+    provider: "Upstash",
+    keyType: "QStash API token",
+    pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
+    validator: (value, key) => !isPlaceholder(value) && (/^eyJVc2VySUQiOi[A-Za-z0-9+/]{66,242}={0,2}$/.test(value) || /(?:^|_)(?:UPSTASH_)?QSTASH_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i.test(key)),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "May expose QStash messages or logs. A write-capable token can publish messages, change schedules, or consume your quota.",
+    smallestSafeScope: "Use a QStash Read-only token for monitoring. Keep publishing tokens on the backend and isolate workloads that should not share message or schedule access.",
+    fixSteps: [
+      "Check the token type in the QStash console and choose Read-only if publishing is not required.",
+      "Rotate the exposed token and update the services that use it."
+    ],
+    createKeyUrl: "https://console.upstash.com/qstash",
+    revokeKeyUrl: "https://console.upstash.com/qstash",
+    docUrl: "https://upstash.com/docs/qstash/howto/readonly-token",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "upstash-vector-rest-token",
+    provider: "Upstash",
+    keyType: "Vector REST token",
+    pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
+    keyNamePattern: /(?:^|_)UPSTASH_VECTOR_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can query data and metadata in the associated Vector index. A write-capable token can alter or delete indexed data.",
+    smallestSafeScope: "Use the index's Read Only token for query and fetch workloads. Keep write tokens server-side and use separate indexes for workloads that need independent access.",
+    fixSteps: [
+      "Inspect the index's credentials in the Upstash Console and use Read Only unless writes are required.",
+      "Deploy the replacement and rotate the exposed token."
+    ],
+    createKeyUrl: "https://console.upstash.com/vector",
+    revokeKeyUrl: "https://console.upstash.com/vector",
+    docUrl: "https://upstash.com/docs/vector/api/endpoints/query",
+    lastVerified: LAST_VERIFIED
+  },
+  // 13. X / Twitter
+  {
+    id: "x-bearer-token",
+    provider: "X / Twitter",
+    keyType: "App-only bearer token",
+    pattern: /^A{22}[0-9A-Za-z%+/_-]{60,130}={0,2}$/,
+    severity: "medium",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can read X API data available to the app and consume its quota or paid usage. An app-only bearer token cannot post on behalf of a user.",
+    smallestSafeScope: "Use a dedicated app with app-only access for public-data reads. Do not substitute a user token with write scopes for a read-only integration.",
+    fixSteps: [
+      "Regenerate the bearer token under Keys and Tokens in the X Developer Console.",
+      "Keep the replacement server-side and check app usage for unexpected requests."
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-2-0/application-only",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "x-api-key",
+    provider: "X / Twitter",
+    keyType: "OAuth 1.0a API key (consumer key)",
+    pattern: /^[A-Za-z0-9]{25}$/,
+    keyNamePattern: /(?:^|_)(?:X|TWITTER)_(?:API|CONSUMER)_KEY$/i,
+    severity: "low",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Identifies an X app. The key alone cannot act on behalf of a user; it is used with the API key secret and, for user-context requests, user credentials.",
+    smallestSafeScope: "Prefer OAuth 2.0 app-only authentication for public reads or user authorization with only the scopes needed. While using OAuth 1.0a, keep the app Read only unless it needs to write.",
+    fixSteps: [
+      "Check app permissions in the X Developer Console.",
+      "Regenerate the key pair if the paired secret was exposed."
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-1-0a/api-key-and-secret",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "x-api-key-secret",
+    provider: "X / Twitter",
+    keyType: "OAuth 1.0a API key secret (consumer secret)",
+    pattern: /^[A-Za-z0-9]{35,50}$/,
+    keyNamePattern: /(?:^|_)(?:X|TWITTER)_(?:API_(?:KEY_)?SECRET|CONSUMER_SECRET)$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "With the matching API key, can authenticate as the app and obtain app-only access. Acting for a user also requires that user's credentials.",
+    smallestSafeScope: "Use a dedicated app-only bearer token for public-data reads. For user actions, prefer OAuth 2.0 with PKCE and request only the required user scopes.",
+    fixSteps: [
+      "Regenerate the API key and secret in the X Developer Console.",
+      "Update the backend and review app access and usage."
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-1-0a/api-key-and-secret",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "x-user-access-token",
+    provider: "X / Twitter",
+    keyType: "User access token or token secret",
+    pattern: /^(?:[0-9]{1,25}-)?[A-Za-z0-9_-]{24,200}={0,2}$/,
+    keyNamePattern: /(?:^|_)(?:X|TWITTER)_ACCESS_TOKEN(?:_SECRET)?$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can authorize calls in a user's context, including posting or other writes if permitted. OAuth 1.0a requires the matching token, token secret, and app credentials.",
+    smallestSafeScope: "Use OAuth 2.0 with PKCE and request only the required scopes (e.g., tweet.read and users.read for reads). Omit write scopes and offline.access unless required.",
+    fixSteps: [
+      "Revoke the exposed user credential and reauthorize the app with narrower permissions.",
+      "Use app-only access instead if the workload does not need user context."
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
+    lastVerified: LAST_VERIFIED
+  },
+  // 14. Payments
+  {
+    id: "razorpay-key-id",
+    provider: "Razorpay",
+    keyType: "Checkout key ID (rzp_live_ / rzp_test_)",
+    pattern: /^rzp_(?:live|test)_[A-Za-z0-9]{14}$/,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact: "Identifies the merchant for Checkout. The key ID alone does not authenticate Razorpay API requests.",
+    smallestSafeScope: "Expose only the key ID in Checkout and keep the matching secret on the server.",
+    fixSteps: [
+      "Confirm the frontend uses the key ID, not the key secret."
+    ],
+    createKeyUrl: "https://dashboard.razorpay.com/",
+    revokeKeyUrl: "https://dashboard.razorpay.com/",
+    docUrl: "https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "razorpay-key-secret",
+    provider: "Razorpay",
+    keyType: "API key secret",
+    pattern: /^[A-Za-z0-9]{24}$/,
+    keyNamePattern: /(?:^|_)RAZORPAY_(?:(?:API_|API_KEY_|KEY_)?)SECRET$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "With the matching key ID, can call payment APIs available to the account, including captures and refunds in live mode.",
+    smallestSafeScope: "Use test keys outside production. Keep live credentials in a dedicated backend that exposes only the payment operations the integration needs.",
+    fixSteps: [
+      "Check the paired key ID to identify the mode.",
+      "Generate a new key pair, deploy it to the backend, and deactivate the old pair."
+    ],
+    createKeyUrl: "https://dashboard.razorpay.com/",
+    revokeKeyUrl: "https://dashboard.razorpay.com/",
+    docUrl: "https://razorpay.com/docs/api/authentication/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "paypal-access-token",
+    provider: "PayPal",
+    keyType: "REST OAuth access token (A21AA)",
+    pattern: /^A21AA[A-Za-z0-9_-]{80,}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "A bearer can call PayPal REST APIs until expiration. Depending on the app's grants, it may access order data, capture payments, or issue refunds.",
+    smallestSafeScope: "Use a dedicated REST app with only required features, keep sandbox and live apps separate, and obtain short-lived access tokens on demand.",
+    fixSteps: [
+      "Review the REST app's enabled features and recent API usage.",
+      "If the client secret was also exposed, rotate it and issue fresh access tokens."
+    ],
+    createKeyUrl: "https://developer.paypal.com/dashboard/applications",
+    revokeKeyUrl: "https://developer.paypal.com/dashboard/applications",
+    docUrl: "https://developer.paypal.com/api/rest/authentication/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "paddle-live-api-key",
+    provider: "Paddle",
+    keyType: "Live API key (pdl_live_apikey_)",
+    pattern: /^pdl_live_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can access live billing data or modify transactions and subscriptions according to the key's permissions.",
+    smallestSafeScope: "Grant only the API permissions this backend calls, set an expiration, and use a separate key for each integration.",
+    fixSteps: [
+      "Create a replacement in the matching environment with only required permissions.",
+      "Deploy it on the server and revoke the exposed key."
+    ],
+    createKeyUrl: "https://vendors.paddle.com/",
+    revokeKeyUrl: "https://vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/api-reference/about/authentication/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "paddle-sandbox-api-key",
+    provider: "Paddle",
+    keyType: "Sandbox API key (pdl_sdbx_apikey_)",
+    pattern: /^pdl_sdbx_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}$/,
+    severity: "low",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can access or modify sandbox billing data according to its permissions; it does not authorize live payments.",
+    smallestSafeScope: "Grant only the API permissions this backend calls, set an expiration, and use a separate key for each integration.",
+    fixSteps: [
+      "Create a replacement in the matching environment with only required permissions.",
+      "Deploy it on the server and revoke the exposed key."
+    ],
+    createKeyUrl: "https://sandbox-vendors.paddle.com/",
+    revokeKeyUrl: "https://sandbox-vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/api-reference/about/authentication/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "paddle-client-token",
+    provider: "Paddle",
+    keyType: "Paddle.js client-side token",
+    pattern: /^(?:live|test)_[a-z0-9]{27}$/,
+    keyNamePattern: /(?:^|_)PADDLE_CLIENT_(?:SIDE_)?TOKEN$/i,
+    severity: "info",
+    confidence: "likely",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact: "Designed for Paddle.js checkout and price previews. It does not grant server-side API access.",
+    smallestSafeScope: "Use only the client-side token in Paddle.js and keep API keys on the backend.",
+    fixSteps: [
+      "Check that the client token is for the intended live or sandbox environment."
+    ],
+    createKeyUrl: "https://vendors.paddle.com/",
+    revokeKeyUrl: "https://vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/paddle-js/about/client-side-tokens/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "lemonsqueezy-api-key",
+    provider: "Lemon Squeezy",
+    keyType: "API key (RS256 JWT)",
+    pattern: /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{100,}$/,
+    keyNamePattern: /(?:^|_)LEMON_?SQUEEZY_API_KEY$/i,
+    validator: (value) => {
+      const jwt = decodeJwt(value);
+      return jwt?.alg === "RS256" && typeof jwt.aud === "string" && jwt.exp !== void 0;
+    },
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can access store or customer data and invoke billing operations available to the issuing account and mode.",
+    smallestSafeScope: "Use a dedicated key per backend integration and test-mode keys outside production. Limit callers to the specific operations exposed by your backend.",
+    fixSteps: [
+      "Check the key's mode in the Lemon Squeezy dashboard.",
+      "Issue a replacement in that mode and revoke the exposed key."
+    ],
+    createKeyUrl: "https://app.lemonsqueezy.com/settings/api",
+    revokeKeyUrl: "https://app.lemonsqueezy.com/settings/api",
+    docUrl: "https://docs.lemonsqueezy.com/api/getting-started/requests",
+    lastVerified: LAST_VERIFIED
+  },
+  // 15. Developer tools
+  {
+    id: "cloudflare-global-api-key",
+    provider: "Cloudflare",
+    keyType: "Global API key (cfk_)",
+    pattern: /^cfk_[A-Za-z0-9_-]{41,}$/,
+    severity: "critical",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: true,
+    impact: "Grants access to Cloudflare APIs with the user's privileges when used with the account email, including account and zone changes.",
+    smallestSafeScope: "Replace the Global API Key with an API token limited to the required actions and account or zone.",
+    fixSteps: [
+      "Migrate integrations to scoped tokens and rotate the Global API Key in the Cloudflare dashboard."
+    ],
+    createKeyUrl: "https://dash.cloudflare.com/",
+    revokeKeyUrl: "https://dash.cloudflare.com/",
+    docUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "cloudflare-api-token",
+    provider: "Cloudflare",
+    keyType: "User or account API token (cfut_ / cfat_)",
+    pattern: /^cf(?:ut|at)_[A-Za-z0-9_-]{41,}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can act on Cloudflare accounts, zones, or services granted to the token. Write permissions may authorize DNS or deployment changes.",
+    smallestSafeScope: "Grant only the required permissions on the intended account or zone (for example, DNS Edit on one zone). Limit client IPs and validity where practical.",
+    fixSteps: [
+      "Create a scoped replacement in the Cloudflare dashboard and revoke the exposed token."
+    ],
+    createKeyUrl: "https://dash.cloudflare.com/",
+    revokeKeyUrl: "https://dash.cloudflare.com/",
+    docUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "sentry-personal-token",
+    provider: "Sentry",
+    keyType: "Personal auth token (sntryu_)",
+    pattern: /^sntryu_[a-f0-9]{64}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can access Sentry projects and organizations available to the user, subject to the token's permissions.",
+    smallestSafeScope: "For CI releases use a dedicated organization token. For user tools grant only the required read or write scopes.",
+    fixSteps: [
+      "Create a narrower replacement and revoke the exposed personal token in Sentry settings."
+    ],
+    createKeyUrl: "https://sentry.io/settings/",
+    revokeKeyUrl: "https://sentry.io/settings/",
+    docUrl: "https://docs.sentry.io/account/auth-tokens/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "sentry-org-token",
+    provider: "Sentry",
+    keyType: "Organization or service account auth token (sntrys_ / sntrym_)",
+    pattern: /^sntry[sm]_[A-Za-z0-9+/]+={0,2}_[A-Za-z0-9+/]{43}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can access organization resources or perform automation such as managing releases, subject to the token's permissions.",
+    smallestSafeScope: "Use a dedicated token for each workload and target organization. Grant only required permissions, such as the release permissions needed to upload artifacts.",
+    fixSteps: [
+      "Replace the token in CI or the service configuration and revoke the exposed token."
+    ],
+    createKeyUrl: "https://sentry.io/settings/",
+    revokeKeyUrl: "https://sentry.io/settings/",
+    docUrl: "https://docs.sentry.io/account/auth-tokens/",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "posthog-personal-api-key",
+    provider: "PostHog",
+    keyType: "Personal API key (phx_)",
+    pattern: /^phx_[A-Za-z0-9_-]{43,49}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can read private project data and change project resources if allowed by the key's scopes.",
+    smallestSafeScope: "Limit project access and grant only the resource scopes this workload needs. Use OAuth for apps installed by other users.",
+    fixSteps: [
+      "Create a narrowly scoped replacement, deploy it server-side, and revoke the exposed key."
+    ],
+    createKeyUrl: "https://app.posthog.com/settings/user-api-keys",
+    revokeKeyUrl: "https://app.posthog.com/settings/user-api-keys",
+    docUrl: "https://posthog.com/docs/api/personal-api-keys",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "posthog-project-token",
+    provider: "PostHog",
+    keyType: "Project token (phc_)",
+    pattern: /^phc_[A-Za-z0-9_-]{43,44}$/,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact: "Designed for client-side event ingestion and feature flags, not private API access. A public token can still receive unwanted events.",
+    smallestSafeScope: "Use the project token in client SDKs; put personal API keys only on the server and use separate test and production projects.",
+    fixSteps: [
+      "Confirm the client configuration contains only a project token."
+    ],
+    createKeyUrl: "https://app.posthog.com/",
+    revokeKeyUrl: "https://app.posthog.com/",
+    docUrl: "https://posthog.com/docs/api",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "linear-api-key",
+    provider: "Linear",
+    keyType: "Personal API key (lin_api_)",
+    pattern: /^lin_api_[A-Za-z0-9]{40}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can read or modify Linear workspace data within the key's permissible teams and operations.",
+    smallestSafeScope: "Limit the key to the required teams and permissions. Use read access for reporting or a specific issue/comment permission instead of full access.",
+    fixSteps: [
+      "Create a replacement in Security & Access, migrate the integration, and revoke the old key."
+    ],
+    createKeyUrl: "https://linear.app/settings/account/security",
+    revokeKeyUrl: "https://linear.app/settings/account/security",
+    docUrl: "https://linear.app/docs/api-and-webhooks",
+    lastVerified: LAST_VERIFIED
+  },
+  {
+    id: "linear-oauth-token",
+    provider: "Linear",
+    keyType: "OAuth access token (lin_oauth_)",
+    pattern: /^lin_oauth_[A-Za-z0-9_-]{32,128}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact: "Can read workspace data or act through the authorized app according to the approved scopes.",
+    smallestSafeScope: "Request only the required OAuth scopes, such as read for reporting or issues:create for issue intake.",
+    fixSteps: [
+      "Revoke the app authorization or exposed token and reauthorize it with reduced scopes."
+    ],
+    createKeyUrl: "https://linear.app/settings/account/security",
+    revokeKeyUrl: "https://linear.app/settings/account/security",
+    docUrl: "https://linear.app/developers/oauth-2-0-authentication",
+    lastVerified: LAST_VERIFIED
+  },
   // Generic: PEM private key
   {
     id: "generic-pem-private-key",
@@ -1016,205 +1864,6 @@ var PROVIDER_RULES = [
     lastVerified: LAST_VERIFIED
   }
 ];
-
-// packages/core/dist/analyzers/jwt.js
-var BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function decodeBase64UrlToString(segment) {
-  if (!/^[A-Za-z0-9_-]+$/.test(segment)) {
-    return null;
-  }
-  const padded = segment.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(segment.length / 4) * 4, "=");
-  const bytes = [];
-  for (let i = 0; i < padded.length; i += 4) {
-    const c1 = BASE64_CHARS.indexOf(padded[i] ?? "");
-    const c2 = BASE64_CHARS.indexOf(padded[i + 1] ?? "");
-    const c3 = padded[i + 2] === "=" ? -1 : BASE64_CHARS.indexOf(padded[i + 2] ?? "");
-    const c4 = padded[i + 3] === "=" ? -1 : BASE64_CHARS.indexOf(padded[i + 3] ?? "");
-    if (c1 === -1 || c2 === -1 || padded[i + 2] !== "=" && c3 === -1 || padded[i + 3] !== "=" && c4 === -1) {
-      return null;
-    }
-    bytes.push(c1 << 2 | c2 >> 4);
-    if (c3 !== -1) {
-      bytes.push((c2 & 15) << 4 | c3 >> 2);
-    }
-    if (c4 !== -1) {
-      bytes.push((c3 & 3) << 6 | c4);
-    }
-  }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
-  } catch {
-    return null;
-  }
-}
-function decodeJwtInternal(token, nowMs = Date.now()) {
-  const parts = token.trim().split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  const [headerSeg, payloadSeg, sigSeg] = parts;
-  if (!headerSeg || !payloadSeg || !sigSeg) {
-    return null;
-  }
-  const headerStr = decodeBase64UrlToString(headerSeg);
-  const payloadStr = decodeBase64UrlToString(payloadSeg);
-  if (!headerStr || !payloadStr) {
-    return null;
-  }
-  let header;
-  let payload;
-  try {
-    header = JSON.parse(headerStr);
-    payload = JSON.parse(payloadStr);
-  } catch {
-    return null;
-  }
-  if (typeof header !== "object" || header === null || Array.isArray(header) || typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-    return null;
-  }
-  const h = header;
-  const p = payload;
-  if (typeof h.alg !== "string" && typeof h.typ !== "string") {
-    return null;
-  }
-  const exp = typeof p.exp === "number" ? p.exp : void 0;
-  const nowSec = Math.floor(nowMs / 1e3);
-  const oneYearSec = 365 * 24 * 60 * 60;
-  const isExpired = exp !== void 0 ? exp < nowSec : false;
-  const missingExp = exp === void 0;
-  const expiresFarFuture = exp !== void 0 ? exp - nowSec > oneYearSec : false;
-  const role = typeof p.role === "string" ? p.role : void 0;
-  const scope = typeof p.scope === "string" ? p.scope : typeof p.scp === "string" ? p.scp : Array.isArray(p.scp) ? p.scp.filter((s) => typeof s === "string").join(" ") : void 0;
-  const iss = typeof p.iss === "string" ? p.iss : void 0;
-  const aud = typeof p.aud === "string" ? p.aud : Array.isArray(p.aud) ? p.aud.filter((a) => typeof a === "string") : void 0;
-  return {
-    meta: {
-      alg: typeof h.alg === "string" ? h.alg : void 0,
-      role,
-      scope,
-      iss,
-      aud,
-      exp,
-      isExpired,
-      expiresFarFuture,
-      missingExp
-    },
-    hasSupabaseRef: typeof p.ref === "string"
-  };
-}
-function analyzeJwt(entry, file, nowMs = Date.now()) {
-  const decoded = decodeJwtInternal(entry.value, nowMs);
-  if (!decoded) {
-    return null;
-  }
-  const jwt = decoded.meta;
-  const isSupabase = jwt.iss === "supabase" || (jwt.iss?.toLowerCase().includes("supabase") ?? false) || decoded.hasSupabaseRef && (jwt.role === "service_role" || jwt.role === "anon");
-  if (isSupabase && jwt.role === "service_role") {
-    return {
-      id: "supabase-service-role-jwt",
-      variable: entry.key,
-      variables: [entry.key],
-      file,
-      line: entry.line,
-      redactedValue: redactSecret(entry.value),
-      provider: "Supabase",
-      keyType: "Service-role JWT (role: service_role)",
-      severity: "critical",
-      baseSeverity: "critical",
-      confidence: "certain",
-      secretClass: "secret",
-      publicExposure: false,
-      impact: "Bypasses Supabase Row Level Security (RLS) completely. Anyone with this JWT can read, modify, and delete every table, storage bucket, and user in the project.",
-      smallestSafeScope: "Keep strictly in trusted server code (Edge Functions / API routes). In browser/mobile clients, use the anon/publishable key paired with Row Level Security policies.",
-      fixSteps: [
-        "Verify this key is never referenced in frontend code or public env prefixes.",
-        "Use the Supabase anon/publishable key in client apps and enforce RLS on all tables.",
-        "Rotate the JWT secret / service_role key in Supabase Dashboard -> Project Settings -> API if leaked."
-      ],
-      createKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
-      revokeKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
-      docUrl: "https://supabase.com/docs/guides/api/api-keys",
-      lastVerified: "2026-12-09",
-      notes: jwt.expiresFarFuture ? ["JWT expires more than 1 year in the future (standard for Supabase project keys)."] : void 0,
-      jwt
-    };
-  }
-  if (isSupabase && jwt.role === "anon") {
-    return {
-      id: "supabase-anon-jwt",
-      variable: entry.key,
-      variables: [entry.key],
-      file,
-      line: entry.line,
-      redactedValue: redactSecret(entry.value),
-      provider: "Supabase",
-      keyType: "Anon public JWT (role: anon)",
-      severity: "info",
-      baseSeverity: "info",
-      confidence: "certain",
-      secretClass: "publishable",
-      publicExposure: false,
-      impact: "Designed for public browser/mobile use. Security depends on Row Level Security (RLS) policies on your Supabase tables.",
-      smallestSafeScope: "Safe in public frontend env vars as long as Row Level Security (RLS) is enabled on every table.",
-      fixSteps: [
-        "Confirm Row Level Security (RLS) is enabled on all public-schema tables in Supabase."
-      ],
-      createKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
-      revokeKeyUrl: "https://supabase.com/dashboard/project/_/settings/api",
-      docUrl: "https://supabase.com/docs/guides/api/api-keys",
-      lastVerified: "2026-12-09",
-      jwt
-    };
-  }
-  const notes = [];
-  const hasPrivilegedRole = jwt.role !== void 0 && /^(admin|superadmin|superuser|root|owner|service_role|system)$/i.test(jwt.role);
-  const hasWildcardScope = jwt.scope !== void 0 && /(^|\s)(\*|all|admin|root|write:\*)(\s|$)/i.test(jwt.scope);
-  let severity = "medium";
-  if (hasPrivilegedRole || hasWildcardScope) {
-    severity = "critical";
-  } else if (jwt.missingExp || jwt.expiresFarFuture) {
-    severity = "high";
-  } else if (jwt.isExpired) {
-    severity = "low";
-  }
-  if (jwt.role)
-    notes.push(`JWT role claim: "${jwt.role}".`);
-  if (jwt.scope)
-    notes.push(`JWT scope claim: "${jwt.scope}".`);
-  if (jwt.iss)
-    notes.push(`JWT issuer: "${jwt.iss}".`);
-  if (jwt.missingExp)
-    notes.push("JWT has no exp (expiration) claim \u2014 it never expires.");
-  if (jwt.expiresFarFuture)
-    notes.push("JWT expires more than 1 year in the future.");
-  if (jwt.isExpired)
-    notes.push("JWT appears expired based on its exp claim.");
-  const impact = hasPrivilegedRole ? `Privileged JWT (role: ${jwt.role}) grants administrative access to the target service${jwt.iss ? ` (${jwt.iss})` : ""}.` : hasWildcardScope ? `JWT carries broad/wildcard scopes (${jwt.scope}) on ${jwt.iss ?? "the target service"}.` : `Static JWT bearer token stored in .env${jwt.missingExp ? " with no expiration" : ""}. Anyone with it can authenticate as the token subject until revoked or expired.`;
-  return {
-    id: "generic-jwt",
-    variable: entry.key,
-    variables: [entry.key],
-    file,
-    line: entry.line,
-    redactedValue: redactSecret(entry.value),
-    provider: "JWT",
-    keyType: hasPrivilegedRole ? `Privileged JWT (role: ${jwt.role})` : hasWildcardScope ? "Wildcard-scope JWT" : "Static JWT bearer token",
-    severity,
-    baseSeverity: severity,
-    confidence: "certain",
-    secretClass: "secret",
-    publicExposure: false,
-    impact,
-    smallestSafeScope: "Mint short-lived JWTs (minutes/hours) at runtime with explicit exp and minimal scopes instead of storing static tokens in .env.",
-    fixSteps: [
-      "Replace static JWTs in .env with runtime token exchange (OAuth client credentials or short-lived service tokens).",
-      "Ensure newly minted tokens include an exp claim and the narrowest role/scope required.",
-      "Rotate the signing secret or revoke this token if it was exposed."
-    ],
-    notes: notes.length > 0 ? notes : void 0,
-    jwt
-  };
-}
 
 // packages/core/dist/analyzers/connectionString.js
 var SUPPORTED_PROTOCOLS = /* @__PURE__ */ new Set([
@@ -1465,93 +2114,6 @@ function applyPublicPrefixCheck(finding, checkedVariables = finding.variables) {
   return finding;
 }
 
-// packages/core/dist/analyzers/heuristic.js
-var SECRET_NAME_PATTERN = /(^|_)(SECRET|TOKEN|API_KEY|APIKEY|PRIVATE_KEY|PASSWORD|PASSWD|AUTH_KEY|AUTH_TOKEN|ACCESS_KEY|ACCESS_TOKEN|CLIENT_SECRET|SIGNING_KEY|ENCRYPTION_KEY|WEBHOOK_SECRET|MASTER_KEY|BEARER)$/i;
-var IGNORE_NAME_PATTERN = /(^|_)(URL|URI|HOST|HOSTNAME|PORT|EMAIL|REGION|ENV|ENVIRONMENT|MODE|DEBUG|LOG_LEVEL|TIMEOUT|ENABLED|DISABLE|PATH|DIR|FILE|PUBLIC_KEY|PUBLISHABLE|VERSION|NAME|TITLE|LOCALE|TZ|TIMEZONE)$/i;
-var PLACEHOLDER_PATTERNS = [
-  /^(your|my|example|sample|test|dummy|fake|placeholder|changeme|replace[_-]?me|insert[_-]?here|todo|none|null|undefined|true|false)/i,
-  /^<.*>$/,
-  /^\$\{.*\}$/,
-  /^x{6,}$/i,
-  /^0{8,}$/,
-  /^\*{4,}$/
-];
-function shannonEntropy(input) {
-  if (input.length === 0)
-    return 0;
-  const counts = /* @__PURE__ */ new Map();
-  for (const ch of input) {
-    counts.set(ch, (counts.get(ch) ?? 0) + 1);
-  }
-  let entropy = 0;
-  for (const count of counts.values()) {
-    const p = count / input.length;
-    entropy -= p * Math.log2(p);
-  }
-  return entropy;
-}
-function isPlaceholder(value) {
-  const trimmed = value.trim();
-  if (trimmed.length < 12)
-    return true;
-  if (/\s/.test(trimmed))
-    return true;
-  return PLACEHOLDER_PATTERNS.some((re) => re.test(trimmed));
-}
-function countCharClasses(value) {
-  let classes = 0;
-  if (/[a-z]/.test(value))
-    classes++;
-  if (/[A-Z]/.test(value))
-    classes++;
-  if (/[0-9]/.test(value))
-    classes++;
-  if (/[^A-Za-z0-9]/.test(value))
-    classes++;
-  return classes;
-}
-function analyzeHeuristic(entry, file) {
-  if (IGNORE_NAME_PATTERN.test(entry.key)) {
-    return null;
-  }
-  if (!SECRET_NAME_PATTERN.test(entry.key)) {
-    return null;
-  }
-  if (isPlaceholder(entry.value)) {
-    return null;
-  }
-  const trimmed = entry.value.trim();
-  const entropy = shannonEntropy(trimmed);
-  const classes = countCharClasses(trimmed);
-  const looksSecret = trimmed.length >= 16 && entropy >= 3.2 || trimmed.length >= 12 && classes >= 3 && entropy >= 2.8;
-  if (!looksSecret) {
-    return null;
-  }
-  return {
-    id: "heuristic-generic-secret",
-    variable: entry.key,
-    variables: [entry.key],
-    file,
-    line: entry.line,
-    redactedValue: redactSecret(trimmed),
-    provider: "Generic",
-    keyType: "High-entropy secret (heuristic)",
-    severity: "medium",
-    baseSeverity: "medium",
-    confidence: "likely",
-    secretClass: "secret",
-    publicExposure: false,
-    impact: "Unrecognized credential with secret-like variable name and high entropy. If leaked, it could grant unauthorized access to whichever service consumes it.",
-    smallestSafeScope: "Confirm which service uses this secret, scope it to minimum required permissions, and keep it out of client bundles and git history.",
-    fixSteps: [
-      "Verify which service or internal component reads this environment variable.",
-      "Ensure the secret is never exposed under a public frontend prefix or committed to git.",
-      "Rotate it with a newly generated high-entropy value if it was ever exposed."
-    ],
-    notes: [`Matched by variable name + Shannon entropy (${entropy.toFixed(2)} bits/char).`]
-  };
-}
-
 // packages/core/dist/types.js
 var SEVERITY_ORDER = [
   "info",
@@ -1570,6 +2132,11 @@ var SEVERITY_RANK = {
 
 // packages/core/dist/scanner.js
 var CORE_VERSION = "0.1.0";
+var UPSTASH_REST_URLS = /* @__PURE__ */ new Map([
+  ["upstash-redis-rest-token", /^https:\/\/(?!qstash[.-])[a-z0-9-]+(?<!-vector)(?:\.redis)?\.upstash\.io\/?$/i],
+  ["upstash-qstash-token", /^https:\/\/qstash(?:-[a-z0-9-]+)?\.upstash\.io\/?$/i],
+  ["upstash-vector-rest-token", /^https:\/\/[a-z0-9-]+(?:-vector|\.vector)\.upstash\.io\/?$/i]
+]);
 function matchProviderRule(entry) {
   const trimmed = entry.value.trim();
   if (trimmed.length === 0)
@@ -1588,26 +2155,45 @@ function matchProviderRule(entry) {
   }
   return null;
 }
-function findingFromRule(rule, entry, file) {
+function findUpstashRestUrl(rule, token, entries) {
+  const urlPattern = UPSTASH_REST_URLS.get(rule.id);
+  if (!urlPattern)
+    return void 0;
+  const urlKey = token.key.replace(/_(?:READ_?ONLY_)?TOKEN$/i, "_URL");
+  if (urlKey === token.key)
+    return void 0;
+  const candidates = entries.filter((entry) => entry.key === urlKey);
+  const url = candidates.length === 1 ? candidates[0] : void 0;
+  return url && urlPattern.test(url.value.trim()) ? url : void 0;
+}
+function findingFromRule(rule, entry, nowMs, file, restUrl) {
   const notes = [];
   if (!rule.scopeReadableOffline) {
     notes.push("Exact scopes cannot be read offline; verify permissions in the provider dashboard.");
   }
+  if (restUrl) {
+    notes.push(`Paired with Upstash REST URL on line ${restUrl.line}.`);
+  }
+  const expired = rule.id === "lemonsqueezy-api-key" && decodeJwt(entry.value, nowMs)?.isExpired;
+  const severity = expired ? "low" : rule.severity;
+  if (expired) {
+    notes.push("JWT appears expired based on its exp claim.");
+  }
   return {
     id: rule.id,
-    variable: entry.key,
-    variables: [entry.key],
+    variable: restUrl ? `${restUrl.key} + ${entry.key}` : entry.key,
+    variables: restUrl ? [restUrl.key, entry.key] : [entry.key],
     file,
     line: entry.line,
     redactedValue: redactSecret(entry.value),
     provider: rule.provider,
     keyType: rule.keyType,
-    severity: rule.severity,
-    baseSeverity: rule.severity,
+    severity,
+    baseSeverity: severity,
     confidence: rule.confidence,
     secretClass: rule.secretClass,
     publicExposure: false,
-    impact: rule.impact,
+    impact: expired ? "The JWT expiration has passed; this key should no longer authorize requests." : rule.impact,
     smallestSafeScope: rule.smallestSafeScope,
     fixSteps: [...rule.fixSteps],
     createKeyUrl: rule.createKeyUrl,
@@ -1664,7 +2250,7 @@ function mergePairedFindings(items) {
     consumed.add(i);
     merged.push({
       finding: current.finding,
-      secretVariables: current.finding.variables
+      secretVariables: current.secretVariables ?? current.finding.variables
     });
   }
   return merged;
@@ -1714,8 +2300,10 @@ function scanFiles(inputs, options = {}) {
     for (const entry of entries) {
       const rule = matchProviderRule(entry);
       if (rule) {
+        const restUrl = findUpstashRestUrl(rule, entry, entries);
         allTagged.push({
-          finding: findingFromRule(rule, entry, input.file),
+          finding: findingFromRule(rule, entry, nowMs, input.file, restUrl),
+          secretVariables: restUrl ? [entry.key] : void 0,
           pairGroup: rule.pairGroup,
           pairRole: rule.pairRole
         });

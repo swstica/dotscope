@@ -225,6 +225,69 @@ describe("dotscope CLI", () => {
     }]);
   });
 
+  it.each(["table", "json", "sarif"])("reports new providers without leaking values in %s output", (format) => {
+    const dir = createTempDir();
+    const credentials = [
+      ["RESEND_API_KEY", FAKE.resendApiKey(), "resend-api-key", "re_…5678"],
+      ["UPSTASH_REDIS_REST_TOKEN", FAKE.upstashRedisToken(), "upstash-redis-rest-token", "AX00…abc="],
+      ["QSTASH_TOKEN", FAKE.upstashQstashToken(), "upstash-qstash-token", `eyJVc2VySUQiOi…${FAKE.upstashQstashToken().slice(-4)}`],
+      ["UPSTASH_VECTOR_REST_TOKEN", FAKE.upstashVectorToken(), "upstash-vector-rest-token", "AAEF…xyz="],
+      ["X_BEARER_TOKEN", FAKE.xBearerToken(), "x-bearer-token", `${"A".repeat(22)}…abcd`],
+      ["TWITTER_API_KEY", FAKE.xApiKey(), "x-api-key", "0000…abcd"],
+      ["GEMINI_API_KEY", FAKE.googleAuthorizationKey(), "google-authorization-key", "AQ.…AbCd"],
+      ["RAZORPAY_KEY_SECRET", FAKE.razorpayKeySecret(), "razorpay-key-secret", "0000…abcd"],
+      ["PAYPAL_ACCESS_TOKEN", FAKE.paypalAccessToken(), "paypal-access-token", "A21AA…abcd"],
+      ["PADDLE_API_KEY", FAKE.paddleApiKey("live"), "paddle-live-api-key", "pdl_live_apikey_…_abc"],
+      ["LEMONSQUEEZY_API_KEY", FAKE.lemonSqueezyApiKey(), "lemonsqueezy-api-key", "eyJ…abcd"],
+      ["CLERK_SECRET_KEY", FAKE.clerkSecretKey(), "clerk-secret-key", "sk_live_…abcd"],
+      ["CLOUDFLARE_API_TOKEN", FAKE.cloudflareToken("cfut"), "cloudflare-api-token", "cfut_…abcd"],
+      ["SENTRY_AUTH_TOKEN", FAKE.sentryOrgToken("sntrys"), "sentry-org-token", "sntrys_…abcd"],
+      ["POSTHOG_PERSONAL_API_KEY", FAKE.posthogPersonalKey(), "posthog-personal-api-key", "phx_…abcd"],
+      ["LINEAR_API_KEY", FAKE.linearApiKey(), "linear-api-key", "lin_api_…abcd"],
+    ] as const;
+    writeFileSync(join(dir, ".env"), [
+      "UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io",
+      ...credentials.map(([name, value]) => `${name}=${value}`),
+    ].join("\n") + "\n");
+
+    const manifest = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8"));
+    const binPath = resolve(process.cwd(), manifest.bin.dotscope);
+    const result = spawnSync(process.execPath, [binPath, "--no-color", "--format", format, ".env"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    for (const [, value, , fingerprint] of credentials) {
+      expect(result.stdout).not.toContain(value);
+      if (format === "sarif") {
+        expect(result.stdout).not.toContain(fingerprint);
+      } else {
+        expect(result.stdout).toContain(fingerprint);
+      }
+    }
+    expect(result.stdout).not.toContain("fixture-redis.upstash.io");
+
+    const ids = credentials.map(([, , id]) => id).sort();
+    if (format === "json") {
+      const report = JSON.parse(result.stdout);
+      expect(report.findings.map(({ id }: { id: string }) => id).sort()).toEqual(ids);
+      expect(report.findings.find(({ id }: { id: string }) => id === "upstash-redis-rest-token")).toMatchObject({
+        variables: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+        line: 3,
+      });
+    } else if (format === "sarif") {
+      const sarif = JSON.parse(result.stdout);
+      expect(sarif.runs[0].results.map(({ ruleId }: { ruleId: string }) => ruleId).sort()).toEqual(ids);
+      expect(sarif.runs[0].results.find(({ ruleId }: { ruleId: string }) => ruleId === "upstash-redis-rest-token")).toMatchObject({
+        locations: [{ physicalLocation: { region: { startLine: 3 } } }],
+      });
+    } else {
+      expect(result.stdout).toContain("UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN");
+      expect(result.stdout).toContain("Safe scope:");
+    }
+  });
+
   it("strips ANSI escape sequences from untrusted JWT claims in table output", () => {
     const dir = createTempDir();
     const evilJwt =

@@ -1,8 +1,64 @@
+import { isPlaceholder } from "../analyzers/heuristic.js";
+import { decodeJwt } from "../analyzers/jwt.js";
 import type { ProviderRule } from "../types.js";
 
 const LAST_VERIFIED = "2026-12-09";
 
 export const PROVIDER_RULES: readonly ProviderRule[] = [
+
+  // Clerk uses the same sk_/pk_ prefixes as Stripe.
+  {
+    id: "clerk-secret-key",
+    provider: "Clerk",
+    keyType: "Backend API secret key (sk_live_ / sk_test_)",
+    pattern: /^sk_(?:live|test)_[A-Za-z0-9_-]{24,}$/,
+    keyNamePattern: /(?:^|_)CLERK_(?:API_)?SECRET_KEY$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can authenticate to a Clerk instance's Backend API and read or administer users and sessions in that instance.",
+    smallestSafeScope:
+      "Keep the secret server-side, use a separate development instance outside production, and give clients only the publishable key.",
+    fixSteps: [
+      "Rotate the secret for the affected instance and review recent administrative activity.",
+    ],
+    createKeyUrl: "https://dashboard.clerk.com/",
+    revokeKeyUrl: "https://dashboard.clerk.com/",
+    docUrl: "https://clerk.com/docs/guides/development/clerk-environment-variables",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "clerk-publishable-key",
+    provider: "Clerk",
+    keyType: "Publishable key (pk_live_ / pk_test_)",
+    pattern: /^pk_(?:live|test)_[A-Za-z0-9+/_-]{12,}={0,2}$/,
+    validator: (value) => {
+      try {
+        const host = atob(value.slice(8).replace(/-/g, "+").replace(/_/g, "/"));
+        return /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}\$$/.test(host);
+      } catch {
+        return false;
+      }
+    },
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Identifies the Clerk Frontend API host. It does not authorize administrative Backend API calls.",
+    smallestSafeScope:
+      "Use the publishable key for the intended Clerk instance in frontend code; retain the secret key only on the server.",
+    fixSteps: [
+      "Verify that the production frontend points at the intended Clerk instance.",
+    ],
+    createKeyUrl: "https://dashboard.clerk.com/",
+    revokeKeyUrl: "https://dashboard.clerk.com/",
+    docUrl: "https://clerk.com/docs/guides/how-clerk-works/overview",
+    lastVerified: LAST_VERIFIED,
+  },
+
   // 1. Stripe
   {
     id: "stripe-live-secret",
@@ -524,6 +580,30 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     lastVerified: LAST_VERIFIED,
   },
 
+  {
+    id: "google-authorization-key",
+    provider: "Google / Firebase",
+    keyType: "Google authorization key (AQ.)",
+    pattern: /^AQ\.[0-9A-Za-z_-]{40,200}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Authenticates as the bound Google Cloud service account on supported APIs, such as Gemini. Use can consume project quota and incur charges; access depends on API restrictions and the account's IAM permissions.",
+    smallestSafeScope:
+      "Restrict the key to the one API your app calls, such as the Gemini API. Bind it to a dedicated service account with only the IAM permissions needed; prefer short-lived credentials for supported production workloads.",
+    fixSteps: [
+      "Inspect the key's API restrictions and the bound service account's IAM roles in Google Cloud Console.",
+      "Create a restricted replacement on a dedicated least-privilege service account and store it on the server.",
+      "Deploy the replacement and delete the old key.",
+    ],
+    createKeyUrl: "https://console.cloud.google.com/apis/credentials",
+    revokeKeyUrl: "https://console.cloud.google.com/apis/credentials",
+    docUrl: "https://cloud.google.com/docs/authentication/api-keys",
+    lastVerified: LAST_VERIFIED,
+  },
+
   // 8. Slack
   {
     id: "slack-user-token",
@@ -691,6 +771,534 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     createKeyUrl: "https://app.sendgrid.com/settings/api_keys",
     revokeKeyUrl: "https://app.sendgrid.com/settings/api_keys",
     docUrl: "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    lastVerified: LAST_VERIFIED,
+  },
+
+  // 11. Resend
+  {
+    id: "resend-api-key",
+    provider: "Resend",
+    keyType: "API key (re_)",
+    pattern: /^re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can send email from an authorized domain, risking abuse and damage to sender reputation. Full-access keys can also manage resources such as domains and API keys.",
+    smallestSafeScope:
+      "Use a Sending access key restricted to the single verified domain your app sends from, rather than a Full access key.",
+    fixSteps: [
+      "Create a Sending access key in Resend and select the sending domain.",
+      "Deploy it to the server and delete the old key.",
+    ],
+    createKeyUrl: "https://resend.com/api-keys",
+    revokeKeyUrl: "https://resend.com/api-keys",
+    docUrl: "https://resend.com/docs/dashboard/api-keys/introduction",
+    lastVerified: LAST_VERIFIED,
+  },
+
+  // 12. Upstash
+  {
+    id: "upstash-redis-rest-token",
+    provider: "Upstash",
+    keyType: "Redis REST token",
+    pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
+    keyNamePattern: /(?:^|_)(?:UPSTASH_REDIS_(?:REST_)?|KV_REST_API_)(?:READ_?ONLY_)?TOKEN$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read data from the associated Redis database. A Standard token can also modify or delete data and run administrative commands.",
+    smallestSafeScope:
+      "Use a Read Only token for read-only workloads; confirm its access in the Upstash Console rather than relying on the variable name. For narrower access or writes, issue a Redis ACL REST token limited to the commands and keys your service needs.",
+    fixSteps: [
+      "Check the Redis database's REST token type in the Upstash Console.",
+      "Deploy a scoped replacement and rotate the exposed credential.",
+    ],
+    createKeyUrl: "https://console.upstash.com/redis",
+    revokeKeyUrl: "https://console.upstash.com/redis",
+    docUrl: "https://upstash.com/docs/redis/features/restapi",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "upstash-qstash-token",
+    provider: "Upstash",
+    keyType: "QStash API token",
+    pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
+    validator: (value, key) =>
+      !isPlaceholder(value) && (
+        /^eyJVc2VySUQiOi[A-Za-z0-9+/]{66,242}={0,2}$/.test(value) ||
+        /(?:^|_)(?:UPSTASH_)?QSTASH_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i.test(key)
+      ),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "May expose QStash messages or logs. A write-capable token can publish messages, change schedules, or consume your quota.",
+    smallestSafeScope:
+      "Use a QStash Read-only token for monitoring. Keep publishing tokens on the backend and isolate workloads that should not share message or schedule access.",
+    fixSteps: [
+      "Check the token type in the QStash console and choose Read-only if publishing is not required.",
+      "Rotate the exposed token and update the services that use it.",
+    ],
+    createKeyUrl: "https://console.upstash.com/qstash",
+    revokeKeyUrl: "https://console.upstash.com/qstash",
+    docUrl: "https://upstash.com/docs/qstash/howto/readonly-token",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "upstash-vector-rest-token",
+    provider: "Upstash",
+    keyType: "Vector REST token",
+    pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
+    keyNamePattern: /(?:^|_)UPSTASH_VECTOR_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can query data and metadata in the associated Vector index. A write-capable token can alter or delete indexed data.",
+    smallestSafeScope:
+      "Use the index's Read Only token for query and fetch workloads. Keep write tokens server-side and use separate indexes for workloads that need independent access.",
+    fixSteps: [
+      "Inspect the index's credentials in the Upstash Console and use Read Only unless writes are required.",
+      "Deploy the replacement and rotate the exposed token.",
+    ],
+    createKeyUrl: "https://console.upstash.com/vector",
+    revokeKeyUrl: "https://console.upstash.com/vector",
+    docUrl: "https://upstash.com/docs/vector/api/endpoints/query",
+    lastVerified: LAST_VERIFIED,
+  },
+
+  // 13. X / Twitter
+  {
+    id: "x-bearer-token",
+    provider: "X / Twitter",
+    keyType: "App-only bearer token",
+    pattern: /^A{22}[0-9A-Za-z%+/_-]{60,130}={0,2}$/,
+    severity: "medium",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read X API data available to the app and consume its quota or paid usage. An app-only bearer token cannot post on behalf of a user.",
+    smallestSafeScope:
+      "Use a dedicated app with app-only access for public-data reads. Do not substitute a user token with write scopes for a read-only integration.",
+    fixSteps: [
+      "Regenerate the bearer token under Keys and Tokens in the X Developer Console.",
+      "Keep the replacement server-side and check app usage for unexpected requests.",
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-2-0/application-only",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "x-api-key",
+    provider: "X / Twitter",
+    keyType: "OAuth 1.0a API key (consumer key)",
+    pattern: /^[A-Za-z0-9]{25}$/,
+    keyNamePattern: /(?:^|_)(?:X|TWITTER)_(?:API|CONSUMER)_KEY$/i,
+    severity: "low",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Identifies an X app. The key alone cannot act on behalf of a user; it is used with the API key secret and, for user-context requests, user credentials.",
+    smallestSafeScope:
+      "Prefer OAuth 2.0 app-only authentication for public reads or user authorization with only the scopes needed. While using OAuth 1.0a, keep the app Read only unless it needs to write.",
+    fixSteps: [
+      "Check app permissions in the X Developer Console.",
+      "Regenerate the key pair if the paired secret was exposed.",
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-1-0a/api-key-and-secret",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "x-api-key-secret",
+    provider: "X / Twitter",
+    keyType: "OAuth 1.0a API key secret (consumer secret)",
+    pattern: /^[A-Za-z0-9]{35,50}$/,
+    keyNamePattern: /(?:^|_)(?:X|TWITTER)_(?:API_(?:KEY_)?SECRET|CONSUMER_SECRET)$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "With the matching API key, can authenticate as the app and obtain app-only access. Acting for a user also requires that user's credentials.",
+    smallestSafeScope:
+      "Use a dedicated app-only bearer token for public-data reads. For user actions, prefer OAuth 2.0 with PKCE and request only the required user scopes.",
+    fixSteps: [
+      "Regenerate the API key and secret in the X Developer Console.",
+      "Update the backend and review app access and usage.",
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-1-0a/api-key-and-secret",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "x-user-access-token",
+    provider: "X / Twitter",
+    keyType: "User access token or token secret",
+    pattern: /^(?:[0-9]{1,25}-)?[A-Za-z0-9_-]{24,200}={0,2}$/,
+    keyNamePattern: /(?:^|_)(?:X|TWITTER)_ACCESS_TOKEN(?:_SECRET)?$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can authorize calls in a user's context, including posting or other writes if permitted. OAuth 1.0a requires the matching token, token secret, and app credentials.",
+    smallestSafeScope:
+      "Use OAuth 2.0 with PKCE and request only the required scopes (e.g., tweet.read and users.read for reads). Omit write scopes and offline.access unless required.",
+    fixSteps: [
+      "Revoke the exposed user credential and reauthorize the app with narrower permissions.",
+      "Use app-only access instead if the workload does not need user context.",
+    ],
+    createKeyUrl: "https://console.x.com/",
+    revokeKeyUrl: "https://console.x.com/",
+    docUrl: "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
+    lastVerified: LAST_VERIFIED,
+  },
+
+
+  // 14. Payments
+  {
+    id: "razorpay-key-id",
+    provider: "Razorpay",
+    keyType: "Checkout key ID (rzp_live_ / rzp_test_)",
+    pattern: /^rzp_(?:live|test)_[A-Za-z0-9]{14}$/,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Identifies the merchant for Checkout. The key ID alone does not authenticate Razorpay API requests.",
+    smallestSafeScope:
+      "Expose only the key ID in Checkout and keep the matching secret on the server.",
+    fixSteps: [
+      "Confirm the frontend uses the key ID, not the key secret.",
+    ],
+    createKeyUrl: "https://dashboard.razorpay.com/",
+    revokeKeyUrl: "https://dashboard.razorpay.com/",
+    docUrl: "https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "razorpay-key-secret",
+    provider: "Razorpay",
+    keyType: "API key secret",
+    pattern: /^[A-Za-z0-9]{24}$/,
+    keyNamePattern: /(?:^|_)RAZORPAY_(?:(?:API_|API_KEY_|KEY_)?)SECRET$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "With the matching key ID, can call payment APIs available to the account, including captures and refunds in live mode.",
+    smallestSafeScope:
+      "Use test keys outside production. Keep live credentials in a dedicated backend that exposes only the payment operations the integration needs.",
+    fixSteps: [
+      "Check the paired key ID to identify the mode.",
+      "Generate a new key pair, deploy it to the backend, and deactivate the old pair.",
+    ],
+    createKeyUrl: "https://dashboard.razorpay.com/",
+    revokeKeyUrl: "https://dashboard.razorpay.com/",
+    docUrl: "https://razorpay.com/docs/api/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paypal-access-token",
+    provider: "PayPal",
+    keyType: "REST OAuth access token (A21AA)",
+    pattern: /^A21AA[A-Za-z0-9_-]{80,}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "A bearer can call PayPal REST APIs until expiration. Depending on the app's grants, it may access order data, capture payments, or issue refunds.",
+    smallestSafeScope:
+      "Use a dedicated REST app with only required features, keep sandbox and live apps separate, and obtain short-lived access tokens on demand.",
+    fixSteps: [
+      "Review the REST app's enabled features and recent API usage.",
+      "If the client secret was also exposed, rotate it and issue fresh access tokens.",
+    ],
+    createKeyUrl: "https://developer.paypal.com/dashboard/applications",
+    revokeKeyUrl: "https://developer.paypal.com/dashboard/applications",
+    docUrl: "https://developer.paypal.com/api/rest/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paddle-live-api-key",
+    provider: "Paddle",
+    keyType: "Live API key (pdl_live_apikey_)",
+    pattern: /^pdl_live_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access live billing data or modify transactions and subscriptions according to the key's permissions.",
+    smallestSafeScope:
+      "Grant only the API permissions this backend calls, set an expiration, and use a separate key for each integration.",
+    fixSteps: [
+      "Create a replacement in the matching environment with only required permissions.",
+      "Deploy it on the server and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://vendors.paddle.com/",
+    revokeKeyUrl: "https://vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/api-reference/about/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paddle-sandbox-api-key",
+    provider: "Paddle",
+    keyType: "Sandbox API key (pdl_sdbx_apikey_)",
+    pattern: /^pdl_sdbx_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}$/,
+    severity: "low",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access or modify sandbox billing data according to its permissions; it does not authorize live payments.",
+    smallestSafeScope:
+      "Grant only the API permissions this backend calls, set an expiration, and use a separate key for each integration.",
+    fixSteps: [
+      "Create a replacement in the matching environment with only required permissions.",
+      "Deploy it on the server and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://sandbox-vendors.paddle.com/",
+    revokeKeyUrl: "https://sandbox-vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/api-reference/about/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paddle-client-token",
+    provider: "Paddle",
+    keyType: "Paddle.js client-side token",
+    pattern: /^(?:live|test)_[a-z0-9]{27}$/,
+    keyNamePattern: /(?:^|_)PADDLE_CLIENT_(?:SIDE_)?TOKEN$/i,
+    severity: "info",
+    confidence: "likely",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Designed for Paddle.js checkout and price previews. It does not grant server-side API access.",
+    smallestSafeScope:
+      "Use only the client-side token in Paddle.js and keep API keys on the backend.",
+    fixSteps: [
+      "Check that the client token is for the intended live or sandbox environment.",
+    ],
+    createKeyUrl: "https://vendors.paddle.com/",
+    revokeKeyUrl: "https://vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/paddle-js/about/client-side-tokens/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "lemonsqueezy-api-key",
+    provider: "Lemon Squeezy",
+    keyType: "API key (RS256 JWT)",
+    pattern: /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{100,}$/,
+    keyNamePattern: /(?:^|_)LEMON_?SQUEEZY_API_KEY$/i,
+    validator: (value) => {
+      const jwt = decodeJwt(value);
+      return jwt?.alg === "RS256" && typeof jwt.aud === "string" && jwt.exp !== undefined;
+    },
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access store or customer data and invoke billing operations available to the issuing account and mode.",
+    smallestSafeScope:
+      "Use a dedicated key per backend integration and test-mode keys outside production. Limit callers to the specific operations exposed by your backend.",
+    fixSteps: [
+      "Check the key's mode in the Lemon Squeezy dashboard.",
+      "Issue a replacement in that mode and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://app.lemonsqueezy.com/settings/api",
+    revokeKeyUrl: "https://app.lemonsqueezy.com/settings/api",
+    docUrl: "https://docs.lemonsqueezy.com/api/getting-started/requests",
+    lastVerified: LAST_VERIFIED,
+  },
+
+
+  // 15. Developer tools
+  {
+    id: "cloudflare-global-api-key",
+    provider: "Cloudflare",
+    keyType: "Global API key (cfk_)",
+    pattern: /^cfk_[A-Za-z0-9_-]{41,}$/,
+    severity: "critical",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: true,
+    impact:
+      "Grants access to Cloudflare APIs with the user's privileges when used with the account email, including account and zone changes.",
+    smallestSafeScope:
+      "Replace the Global API Key with an API token limited to the required actions and account or zone.",
+    fixSteps: [
+      "Migrate integrations to scoped tokens and rotate the Global API Key in the Cloudflare dashboard.",
+    ],
+    createKeyUrl: "https://dash.cloudflare.com/",
+    revokeKeyUrl: "https://dash.cloudflare.com/",
+    docUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "cloudflare-api-token",
+    provider: "Cloudflare",
+    keyType: "User or account API token (cfut_ / cfat_)",
+    pattern: /^cf(?:ut|at)_[A-Za-z0-9_-]{41,}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can act on Cloudflare accounts, zones, or services granted to the token. Write permissions may authorize DNS or deployment changes.",
+    smallestSafeScope:
+      "Grant only the required permissions on the intended account or zone (for example, DNS Edit on one zone). Limit client IPs and validity where practical.",
+    fixSteps: [
+      "Create a scoped replacement in the Cloudflare dashboard and revoke the exposed token.",
+    ],
+    createKeyUrl: "https://dash.cloudflare.com/",
+    revokeKeyUrl: "https://dash.cloudflare.com/",
+    docUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "sentry-personal-token",
+    provider: "Sentry",
+    keyType: "Personal auth token (sntryu_)",
+    pattern: /^sntryu_[a-f0-9]{64}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access Sentry projects and organizations available to the user, subject to the token's permissions.",
+    smallestSafeScope:
+      "For CI releases use a dedicated organization token. For user tools grant only the required read or write scopes.",
+    fixSteps: [
+      "Create a narrower replacement and revoke the exposed personal token in Sentry settings.",
+    ],
+    createKeyUrl: "https://sentry.io/settings/",
+    revokeKeyUrl: "https://sentry.io/settings/",
+    docUrl: "https://docs.sentry.io/account/auth-tokens/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "sentry-org-token",
+    provider: "Sentry",
+    keyType: "Organization or service account auth token (sntrys_ / sntrym_)",
+    pattern: /^sntry[sm]_[A-Za-z0-9+/]+={0,2}_[A-Za-z0-9+/]{43}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access organization resources or perform automation such as managing releases, subject to the token's permissions.",
+    smallestSafeScope:
+      "Use a dedicated token for each workload and target organization. Grant only required permissions, such as the release permissions needed to upload artifacts.",
+    fixSteps: [
+      "Replace the token in CI or the service configuration and revoke the exposed token.",
+    ],
+    createKeyUrl: "https://sentry.io/settings/",
+    revokeKeyUrl: "https://sentry.io/settings/",
+    docUrl: "https://docs.sentry.io/account/auth-tokens/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "posthog-personal-api-key",
+    provider: "PostHog",
+    keyType: "Personal API key (phx_)",
+    pattern: /^phx_[A-Za-z0-9_-]{43,49}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read private project data and change project resources if allowed by the key's scopes.",
+    smallestSafeScope:
+      "Limit project access and grant only the resource scopes this workload needs. Use OAuth for apps installed by other users.",
+    fixSteps: [
+      "Create a narrowly scoped replacement, deploy it server-side, and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://app.posthog.com/settings/user-api-keys",
+    revokeKeyUrl: "https://app.posthog.com/settings/user-api-keys",
+    docUrl: "https://posthog.com/docs/api/personal-api-keys",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "posthog-project-token",
+    provider: "PostHog",
+    keyType: "Project token (phc_)",
+    pattern: /^phc_[A-Za-z0-9_-]{43,44}$/,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Designed for client-side event ingestion and feature flags, not private API access. A public token can still receive unwanted events.",
+    smallestSafeScope:
+      "Use the project token in client SDKs; put personal API keys only on the server and use separate test and production projects.",
+    fixSteps: [
+      "Confirm the client configuration contains only a project token.",
+    ],
+    createKeyUrl: "https://app.posthog.com/",
+    revokeKeyUrl: "https://app.posthog.com/",
+    docUrl: "https://posthog.com/docs/api",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "linear-api-key",
+    provider: "Linear",
+    keyType: "Personal API key (lin_api_)",
+    pattern: /^lin_api_[A-Za-z0-9]{40}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read or modify Linear workspace data within the key's permissible teams and operations.",
+    smallestSafeScope:
+      "Limit the key to the required teams and permissions. Use read access for reporting or a specific issue/comment permission instead of full access.",
+    fixSteps: [
+      "Create a replacement in Security & Access, migrate the integration, and revoke the old key.",
+    ],
+    createKeyUrl: "https://linear.app/settings/account/security",
+    revokeKeyUrl: "https://linear.app/settings/account/security",
+    docUrl: "https://linear.app/docs/api-and-webhooks",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "linear-oauth-token",
+    provider: "Linear",
+    keyType: "OAuth access token (lin_oauth_)",
+    pattern: /^lin_oauth_[A-Za-z0-9_-]{32,128}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read workspace data or act through the authorized app according to the approved scopes.",
+    smallestSafeScope:
+      "Request only the required OAuth scopes, such as read for reporting or issues:create for issue intake.",
+    fixSteps: [
+      "Revoke the app authorization or exposed token and reauthorize it with reduced scopes.",
+    ],
+    createKeyUrl: "https://linear.app/settings/account/security",
+    revokeKeyUrl: "https://linear.app/settings/account/security",
+    docUrl: "https://linear.app/developers/oauth-2-0-authentication",
     lastVerified: LAST_VERIFIED,
   },
 

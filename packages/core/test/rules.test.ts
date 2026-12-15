@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PROVIDER_RULES, scanEnv } from "../src/index.js";
-import { FAKE } from "./fixtures.js";
+import { PROVIDER_RULES, scanEnv, scanFiles, shouldFail } from "../src/index.js";
+import { FAKE, makeJwt } from "./fixtures.js";
 
 describe("provider rules metadata", () => {
   it("ensures every rule has documentation, verification date, and scope advice", () => {
@@ -13,6 +13,186 @@ describe("provider rules metadata", () => {
       expect(rule.docUrl).toMatch(/^https:\/\//);
       expect(rule.lastVerified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+  });
+});
+
+describe("Resend, Upstash, X, and Google authorization keys", () => {
+  it.each([
+    ["MAIL_KEY", FAKE.resendApiKey(), "resend-api-key", "Resend", "high", "re_…5678", "Sending access"],
+    ["UPSTASH_REDIS_REST_TOKEN", FAKE.upstashRedisToken(), "upstash-redis-rest-token", "Upstash", "high", "AX00…abc=", "Redis ACL"],
+    ["QUEUE_CREDENTIAL", FAKE.upstashQstashToken(), "upstash-qstash-token", "Upstash", "high",
+      `eyJVc2VySUQiOi…${FAKE.upstashQstashToken().slice(-4)}`, "Read-only token"],
+    ["UPSTASH_VECTOR_REST_TOKEN", FAKE.upstashVectorToken(), "upstash-vector-rest-token", "Upstash", "high", "AAEF…xyz=", "Read Only token"],
+    ["SOCIAL_TOKEN", FAKE.xBearerToken(), "x-bearer-token", "X / Twitter", "medium", `${"A".repeat(22)}…abcd`, "app-only access"],
+    ["TWITTER_API_KEY", FAKE.xApiKey(), "x-api-key", "X / Twitter", "low", "0000…abcd", "Read only"],
+    ["X_API_KEY_SECRET", FAKE.xApiKeySecret(), "x-api-key-secret", "X / Twitter", "high", "0000…abcd", "OAuth 2.0 with PKCE"],
+    ["TWITTER_ACCESS_TOKEN", FAKE.xAccessToken(), "x-user-access-token", "X / Twitter", "high", "0000…abcd", "tweet.read"],
+    ["GOOGLE_API_KEY", FAKE.googleAuthorizationKey(), "google-authorization-key", "Google / Firebase", "high", "AQ.…AbCd", "dedicated service account"],
+  ])("detects %s with an appropriate fingerprint and scoped advice", (key, value, id, provider, severity, fingerprint, scope) => {
+    const report = scanEnv(`${key}=${value}`, ".env");
+    expect(report.findings).toMatchObject([{
+      id, provider, severity, redactedValue: fingerprint, secretClass: "secret",
+      smallestSafeScope: expect.stringContaining(scope),
+      notes: [expect.stringContaining("Exact scopes cannot be read offline")],
+    }]);
+    expect(JSON.stringify(report)).not.toContain(value);
+  });
+
+  it.each([
+    ["UPSTASH_REDIS_REST", "fixture-redis.upstash.io", FAKE.upstashRedisToken(), "upstash-redis-rest-token"],
+    ["QSTASH", "qstash-eu-central-1.upstash.io", FAKE.upstashQstashToken(), "upstash-qstash-token"],
+    ["UPSTASH_VECTOR_REST", "fixture-vector.upstash.io", FAKE.upstashVectorToken(), "upstash-vector-rest-token"],
+  ])("pairs %s only with its REST URL, keeping the token line and fingerprint", (prefix, host, value, id) => {
+    const url = `${prefix}_URL`;
+    const token = `${prefix}_TOKEN`;
+    const report = scanEnv(`${token}=${value}\n${url}=https://${host}\n`, ".env");
+    expect(report.findings).toMatchObject([{
+      id, line: 1, variable: `${url} + ${token}`, variables: [url, token],
+      notes: expect.arrayContaining(["Paired with Upstash REST URL on line 2."]),
+    }]);
+    expect(JSON.stringify(report)).not.toContain(host);
+  });
+
+  it("does not pair cross-file, ambiguous, wrong-product, or lookalike REST URLs", () => {
+    const token = `UPSTASH_REDIS_REST_TOKEN=${FAKE.upstashRedisToken()}`;
+    const url = "UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io";
+    const splitFiles = scanFiles([{ file: ".env", content: token }, { file: ".env.local", content: url }]);
+    for (const report of [
+      splitFiles,
+      scanEnv(`${url}\n${url}\n${token}`),
+      scanEnv(`${url}.example.com\n${token}`),
+      scanEnv(`${url.replace("fixture-redis", "fixture-vector")}\n${token}`),
+    ]) {
+      expect(report.findings).toMatchObject([{ variables: ["UPSTASH_REDIS_REST_TOKEN"] }]);
+    }
+    expect(scanEnv(url).findings).toEqual([]);
+  });
+
+  it.each([
+    ["KV_REST_API_TOKEN", "KV_REST_API_URL"],
+    ["KV_REST_API_READ_ONLY_TOKEN", "KV_REST_API_URL"],
+    ["UPSTASH_REDIS_REST_READ_ONLY_TOKEN", "UPSTASH_REDIS_REST_URL"],
+  ])("detects %s with or without the matching REST URL %s", (token, url) => {
+    const entry = `${token}=${FAKE.upstashRedisToken()}`;
+    const finding = {
+      id: "upstash-redis-rest-token",
+      severity: "high",
+      smallestSafeScope: expect.stringContaining("Use a Read Only token"),
+    };
+    expect(scanEnv(entry).findings).toMatchObject([{ ...finding, variables: [token] }]);
+    expect(scanEnv(`${url}=https://fixture-redis.upstash.io\n${entry}`).findings).toMatchObject([
+      { ...finding, variables: [url, token], line: 2 },
+    ]);
+  });
+
+  it("escalates a public Upstash token even when paired", () => {
+    const report = scanEnv([
+      "NEXT_PUBLIC_UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io",
+      `NEXT_PUBLIC_UPSTASH_REDIS_REST_TOKEN=${FAKE.upstashRedisToken()}`,
+    ].join("\n"));
+    expect(report.findings).toMatchObject([{
+      id: "upstash-redis-rest-token", severity: "critical", baseSeverity: "high", publicExposure: true, line: 2,
+    }]);
+  });
+
+  it("does not assign provider rules to lookalikes or unlabeled opaque values", () => {
+    const report = scanEnv([
+      "LABEL=AQ.average_response_time",
+      "DISPLAY=re_33333333_short",
+      "QSTASH_TOKEN=your_token_here",
+      `APP_ID=${FAKE.xApiKey()}`,
+      `REDIS_TOKEN=${FAKE.upstashRedisToken()}`,
+      `VECTOR_TOKEN=${FAKE.upstashVectorToken()}`,
+    ].join("\n"));
+    expect(report.findings).toEqual([]);
+  });
+
+  it.each([
+    ["UPSTASH_REDIS_REST_TOKEN", "your_upstash_redis_rest_token"],
+    ["KV_REST_API_TOKEN", "my_vercel_kv_rest_api_token"],
+    ["KV_REST_API_READ_ONLY_TOKEN", "your_vercel_kv_read_only_token"],
+    ["QSTASH_TOKEN", "your_qstash_token_goes_here"],
+    ["UPSTASH_VECTOR_REST_TOKEN", "example_upstash_vector_rest_token"],
+  ])("ignores the placeholder value for %s", (key, value) => {
+    expect(scanEnv(`${key}=${value}`).findings).toEqual([]);
+  });
+});
+
+describe("payment and developer provider rules", () => {
+  it.each([
+    ["RAZORPAY_KEY_ID", FAKE.razorpayKeyId(), "razorpay-key-id", "info", "rzp_live_…0000"],
+    ["RAZORPAY_KEY_SECRET", FAKE.razorpayKeySecret(), "razorpay-key-secret", "high", "0000…abcd"],
+    ["PAYPAL_ACCESS_TOKEN", FAKE.paypalAccessToken(), "paypal-access-token", "high", "A21AA…abcd"],
+    ["BILLING_API_KEY", FAKE.paddleApiKey("live"), "paddle-live-api-key", "high", "pdl_live_apikey_…_abc"],
+    ["BILLING_API_KEY", FAKE.paddleApiKey("sdbx"), "paddle-sandbox-api-key", "low", "pdl_sdbx_apikey_…_abc"],
+    ["NEXT_PUBLIC_PADDLE_CLIENT_TOKEN", FAKE.paddleClientToken(), "paddle-client-token", "info", "live…abcd"],
+    ["LEMON_SQUEEZY_API_KEY", FAKE.lemonSqueezyApiKey(), "lemonsqueezy-api-key", "high", "eyJ…abcd"],
+    ["CLERK_SECRET_KEY", FAKE.clerkSecretKey(), "clerk-secret-key", "high", "sk_live_…abcd"],
+    ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", FAKE.clerkPublishableKey(), "clerk-publishable-key", "info",
+      `pk_test_…${FAKE.clerkPublishableKey().slice(-4)}`],
+    ["GLOBAL_KEY", FAKE.cloudflareToken("cfk"), "cloudflare-global-api-key", "critical", "cfk_…abcd"],
+    ["USER_TOKEN", FAKE.cloudflareToken("cfut"), "cloudflare-api-token", "high", "cfut_…abcd"],
+    ["ACCOUNT_TOKEN", FAKE.cloudflareToken("cfat"), "cloudflare-api-token", "high", "cfat_…abcd"],
+    ["AUTH_TOKEN", FAKE.sentryPersonalToken(), "sentry-personal-token", "high", "sntryu_…abcd"],
+    ["AUTH_TOKEN", FAKE.sentryOrgToken("sntrys"), "sentry-org-token", "high", "sntrys_…abcd"],
+    ["AUTH_TOKEN", FAKE.sentryOrgToken("sntrym"), "sentry-org-token", "high", "sntrym_…abcd"],
+    ["POSTHOG_PERSONAL_API_KEY", FAKE.posthogPersonalKey(), "posthog-personal-api-key", "high", "phx_…abcd"],
+    ["NEXT_PUBLIC_POSTHOG_KEY", FAKE.posthogProjectToken(), "posthog-project-token", "info", "phc_…abcd"],
+    ["LINEAR_KEY", FAKE.linearApiKey(), "linear-api-key", "high", "lin_api_…abcd"],
+    ["LINEAR_TOKEN", FAKE.linearOAuthToken(), "linear-oauth-token", "high", "lin_oauth_…abcd"],
+  ])("detects %s without revealing its value", (key, value, id, severity, fingerprint) => {
+    const report = scanEnv(`${key}=${value}`, ".env");
+    expect(report.findings).toMatchObject([{
+      id,
+      severity,
+      redactedValue: fingerprint,
+      secretClass: severity === "info" ? "publishable" : "secret",
+      publicExposure: false,
+    }]);
+    expect(JSON.stringify(report)).not.toContain(value);
+  });
+
+  it("disambiguates Clerk keys from Stripe and Paddle tokens from ordinary config", () => {
+    const report = scanEnv([
+      `STRIPE_SECRET_KEY=${FAKE.clerkSecretKey()}`,
+      `NEXT_PUBLIC_STRIPE_KEY=${FAKE.stripePublishableLive()}`,
+      `BUILD_LABEL=${FAKE.paddleClientToken()}`,
+      `AUTH_TOKEN=${FAKE.lemonSqueezyApiKey()}`,
+    ].join("\n"));
+    const ids = report.findings.map(({ id }) => id);
+    expect(ids).toContain("stripe-live-secret");
+    expect(ids).toContain("stripe-publishable");
+    expect(ids).not.toContain("clerk-secret-key");
+    expect(ids).not.toContain("clerk-publishable-key");
+    expect(ids).not.toContain("paddle-client-token");
+    expect(ids).not.toContain("lemonsqueezy-api-key");
+  });
+
+  it("keeps expired Lemon Squeezy keys below the default gate and explains why", () => {
+    const nowMs = Date.UTC(2026, 11, 15);
+    const expiredKey = FAKE.lemonSqueezyApiKey(nowMs / 1000 - 1);
+    const report = scanEnv(`LEMONSQUEEZY_API_KEY=${expiredKey}`, ".env", { nowMs });
+    expect(report.findings).toMatchObject([{
+      id: "lemonsqueezy-api-key",
+      severity: "low",
+      baseSeverity: "low",
+      notes: expect.arrayContaining(["JWT appears expired based on its exp claim."]),
+    }]);
+    expect(shouldFail(report, "high")).toBe(false);
+  });
+
+  it("leaves placeholders and Sentry DSNs alone and uses generic rules for other formats", () => {
+    const otherJwt = makeJwt({ aud: "example", exp: 2015360000 }).replace(/\.[^.]+$/, "." + "0".repeat(512));
+    const report = scanEnv([
+      "RAZORPAY_KEY_SECRET=yourrazorpaykeysecretabc",
+      "PADDLE_API_KEY=pdl_live_apikey_short",
+      "SENTRY_DSN=https://00000000000000000000000000000000@o0.ingest.sentry.io/1",
+      `LEMONSQUEEZY_API_KEY=${otherJwt}`,
+    ].join("\n"), ".env", { nowMs: Date.UTC(2033, 8, 1) });
+    expect(report.findings).toMatchObject([
+      { id: "heuristic-generic-secret", variable: "PADDLE_API_KEY" },
+      { id: "generic-jwt", variable: "LEMONSQUEEZY_API_KEY" },
+    ]);
   });
 });
 

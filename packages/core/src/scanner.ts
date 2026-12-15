@@ -1,6 +1,6 @@
 import { analyzeConnectionString } from "./analyzers/connectionString.js";
 import { analyzeHeuristic } from "./analyzers/heuristic.js";
-import { analyzeJwt } from "./analyzers/jwt.js";
+import { analyzeJwt, decodeJwt } from "./analyzers/jwt.js";
 import { applyPublicPrefixCheck } from "./analyzers/publicPrefix.js";
 import { parseEnv } from "./parser.js";
 import { redactSecret } from "./redact.js";
@@ -19,6 +19,12 @@ import {
 } from "./types.js";
 
 export const CORE_VERSION = "0.1.0";
+
+const UPSTASH_REST_URLS = new Map([
+  ["upstash-redis-rest-token", /^https:\/\/(?!qstash[.-])[a-z0-9-]+(?<!-vector)(?:\.redis)?\.upstash\.io\/?$/i],
+  ["upstash-qstash-token", /^https:\/\/qstash(?:-[a-z0-9-]+)?\.upstash\.io\/?$/i],
+  ["upstash-vector-rest-token", /^https:\/\/[a-z0-9-]+(?:-vector|\.vector)\.upstash\.io\/?$/i],
+]);
 
 function matchProviderRule(entry: EnvEntry): ProviderRule | null {
   const trimmed = entry.value.trim();
@@ -39,30 +45,54 @@ function matchProviderRule(entry: EnvEntry): ProviderRule | null {
   return null;
 }
 
+function findUpstashRestUrl(
+  rule: ProviderRule,
+  token: EnvEntry,
+  entries: readonly EnvEntry[]
+): EnvEntry | undefined {
+  const urlPattern = UPSTASH_REST_URLS.get(rule.id);
+  if (!urlPattern) return undefined;
+  const urlKey = token.key.replace(/_(?:READ_?ONLY_)?TOKEN$/i, "_URL");
+  if (urlKey === token.key) return undefined;
+  const candidates = entries.filter((entry) => entry.key === urlKey);
+  const url = candidates.length === 1 ? candidates[0] : undefined;
+  return url && urlPattern.test(url.value.trim()) ? url : undefined;
+}
+
 function findingFromRule(
   rule: ProviderRule,
   entry: EnvEntry,
-  file?: string
+  nowMs: number,
+  file?: string,
+  restUrl?: EnvEntry
 ): Finding {
   const notes: string[] = [];
   if (!rule.scopeReadableOffline) {
     notes.push("Exact scopes cannot be read offline; verify permissions in the provider dashboard.");
   }
+  if (restUrl) {
+    notes.push(`Paired with Upstash REST URL on line ${restUrl.line}.`);
+  }
+  const expired = rule.id === "lemonsqueezy-api-key" && decodeJwt(entry.value, nowMs)?.isExpired;
+  const severity = expired ? "low" : rule.severity;
+  if (expired) {
+    notes.push("JWT appears expired based on its exp claim.");
+  }
   return {
     id: rule.id,
-    variable: entry.key,
-    variables: [entry.key],
+    variable: restUrl ? `${restUrl.key} + ${entry.key}` : entry.key,
+    variables: restUrl ? [restUrl.key, entry.key] : [entry.key],
     file,
     line: entry.line,
     redactedValue: redactSecret(entry.value),
     provider: rule.provider,
     keyType: rule.keyType,
-    severity: rule.severity,
-    baseSeverity: rule.severity,
+    severity,
+    baseSeverity: severity,
     confidence: rule.confidence,
     secretClass: rule.secretClass,
     publicExposure: false,
-    impact: rule.impact,
+    impact: expired ? "The JWT expiration has passed; this key should no longer authorize requests." : rule.impact,
     smallestSafeScope: rule.smallestSafeScope,
     fixSteps: [...rule.fixSteps],
     createKeyUrl: rule.createKeyUrl,
@@ -75,6 +105,7 @@ function findingFromRule(
 
 interface TaggedFinding {
   finding: Finding;
+  secretVariables?: string[];
   pairGroup?: "aws" | "twilio";
   pairRole?: "id" | "secret";
 }
@@ -155,7 +186,7 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
     consumed.add(i);
     merged.push({
       finding: current.finding,
-      secretVariables: current.finding.variables,
+      secretVariables: current.secretVariables ?? current.finding.variables,
     });
   }
 
@@ -225,8 +256,10 @@ export function scanFiles(
     for (const entry of entries) {
       const rule = matchProviderRule(entry);
       if (rule) {
+        const restUrl = findUpstashRestUrl(rule, entry, entries);
         allTagged.push({
-          finding: findingFromRule(rule, entry, input.file),
+          finding: findingFromRule(rule, entry, nowMs, input.file, restUrl),
+          secretVariables: restUrl ? [entry.key] : undefined,
           pairGroup: rule.pairGroup,
           pairRole: rule.pairRole,
         });

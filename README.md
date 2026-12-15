@@ -171,15 +171,27 @@ AWS checks require one unambiguous access key ID and secret pair in the same fil
 | Category | Examples |
 | --- | --- |
 | **Stripe** | `sk_live_` (Critical), `rk_live_` (Medium), `sk_test_` / `rk_test_` (Low), `pk_*` (Info / publishable) |
+| **Razorpay** | `rzp_live_` / `rzp_test_` Checkout key IDs (Info / publishable); key secrets in Razorpay secret variables (High) |
+| **PayPal** | REST access tokens starting with `A21AA` (High) |
+| **Paddle** | `pdl_live_apikey_` (High), `pdl_sdbx_apikey_` (Low), and Paddle.js client tokens in Paddle client token variables (Info / publishable) |
+| **Lemon Squeezy** | API key JWTs in `LEMONSQUEEZY_API_KEY` or `LEMON_SQUEEZY_API_KEY` variables (High; Low when expired) |
 | **GitHub** | `ghp_` classic PAT (High), `github_pat_` fine-grained (Medium), `gho_` / `ghu_` / `ghs_` (Medium) |
 | **AWS** | `AKIA` long-term IAM key (High), `ASIA` temporary STS key (Medium), paired with `AWS_SECRET_ACCESS_KEY` |
 | **OpenAI** | `sk-admin-` (Critical), `sk-proj-` / `sk-svcacct-` / legacy `sk-` (High) |
 | **Anthropic** | `sk-ant-admin*` (Critical), `sk-ant-api*` (High) |
 | **Supabase** | `service_role` JWT & `sb_secret_` (Critical), `anon` JWT & `sb_publishable_` (Info / publishable) |
-| **Google / Firebase** | `AIza…` API keys (Medium); Firebase Web API keys under names containing `FIREBASE` (Info / publishable) |
+| **Google / Firebase** | `AQ.…` authorization keys bound to a service account (High); `AIza…` API keys (Medium), or Firebase Web API keys under names containing `FIREBASE` (Info / publishable) |
 | **Slack** | `xoxp-` user token (High), `xoxb-` bot token & `xapp-` app token (Medium) |
 | **Twilio** | `AC…` Account SID, `SK…` API Key SID, paired with `TWILIO_AUTH_TOKEN` (High) |
 | **SendGrid** | `SG.…` API keys (High) |
+| **Resend** | `re_…` API keys (High); use Sending access restricted to one verified domain |
+| **Upstash** | Redis REST, QStash, and Vector REST tokens (High); pairs with matching REST URL variables in the same file when present; use read-only credentials where possible |
+| **X / Twitter** | App-only bearer tokens (Medium); API keys (Low), API key secrets and user access tokens (High) identified by X/Twitter variable names |
+| **Clerk** | Secret keys in Clerk secret-key variables (High) and publishable keys that encode a Frontend API host (Info / publishable) |
+| **Cloudflare** | `cfk_` global keys (Critical), `cfut_` user or `cfat_` account tokens (High) |
+| **Sentry** | `sntryu_` personal, `sntrys_` organization, and `sntrym_` service account auth tokens (High); public DSNs are not secrets |
+| **PostHog** | `phx_` personal API keys (High), `phc_` project tokens (Info / publishable) |
+| **Linear** | `lin_api_` personal keys and `lin_oauth_` access tokens (High) |
 | **JWTs** | Offline base64 decoding of `role`, `scope`, `iss`, `aud`, `exp` (flags admin/wildcard/no-expiry tokens) |
 | **Connection Strings** | `postgres://`, `mysql://`, `mongodb+srv://`, `redis://`, `amqp://`, `mssql://` (flags embedded passwords & superusers like `postgres`/`root`/`admin`) |
 | **Public Prefixes** | `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, `NUXT_PUBLIC_`, `GATSBY_`, `ASTRO_PUBLIC_`, `SVELTE_APP_` |

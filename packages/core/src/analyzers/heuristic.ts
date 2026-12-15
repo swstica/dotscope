@@ -30,7 +30,7 @@ export function shannonEntropy(input: string): number {
   return entropy;
 }
 
-function isPlaceholder(value: string): boolean {
+export function isPlaceholder(value: string): boolean {
   const trimmed = value.trim();
   if (trimmed.length < 12) return true;
   if (/\s/.test(trimmed)) return true;
