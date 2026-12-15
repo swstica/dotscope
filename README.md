@@ -174,7 +174,7 @@ AWS checks require one unambiguous access key ID and secret pair in the same fil
 | **Razorpay** | `rzp_live_` / `rzp_test_` Checkout key IDs (Info / publishable); key secrets in Razorpay secret variables (High) |
 | **PayPal** | REST access tokens starting with `A21AA` (High) |
 | **Paddle** | `pdl_live_apikey_` (High), `pdl_sdbx_apikey_` (Low), and Paddle.js client tokens in Paddle client token variables (Info / publishable) |
-| **Lemon Squeezy** | API key JWTs in `LEMONSQUEEZY_API_KEY` or `LEMON_SQUEEZY_API_KEY` variables (High) |
+| **Lemon Squeezy** | API key JWTs in `LEMONSQUEEZY_API_KEY` or `LEMON_SQUEEZY_API_KEY` variables (High; Low when expired) |
 | **GitHub** | `ghp_` classic PAT (High), `github_pat_` fine-grained (Medium), `gho_` / `ghu_` / `ghs_` (Medium) |
 | **AWS** | `AKIA` long-term IAM key (High), `ASIA` temporary STS key (Medium), paired with `AWS_SECRET_ACCESS_KEY` |
 | **OpenAI** | `sk-admin-` (Critical), `sk-proj-` / `sk-svcacct-` / legacy `sk-` (High) |

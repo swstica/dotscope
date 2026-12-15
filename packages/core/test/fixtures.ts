@@ -93,9 +93,9 @@ export const FAKE = {
   paddleApiKey: (mode: "live" | "sdbx") =>
     ["pdl", mode, "apikey", "0".repeat(26), "1".repeat(22), "abc"].join("_"),
   paddleClientToken: () => ["live", "0".repeat(23) + "abcd"].join("_"),
-  lemonSqueezyApiKey: () => [
+  lemonSqueezyApiKey: (exp = 2015360000) => [
     base64Url({ typ: "JWT", alg: "RS256" }),
-    base64Url({ aud: "synthetic-app-id", exp: 2015360000 }),
+    base64Url({ aud: "synthetic-app-id", exp }),
     "0".repeat(508) + "abcd",
   ].join("."),
   clerkSecretKey: () => ["sk", "live", "0".repeat(36) + "abcd"].join("_"),

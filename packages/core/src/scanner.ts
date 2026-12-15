@@ -1,6 +1,6 @@
 import { analyzeConnectionString } from "./analyzers/connectionString.js";
 import { analyzeHeuristic } from "./analyzers/heuristic.js";
-import { analyzeJwt } from "./analyzers/jwt.js";
+import { analyzeJwt, decodeJwt } from "./analyzers/jwt.js";
 import { applyPublicPrefixCheck } from "./analyzers/publicPrefix.js";
 import { parseEnv } from "./parser.js";
 import { redactSecret } from "./redact.js";
@@ -62,6 +62,7 @@ function findUpstashRestUrl(
 function findingFromRule(
   rule: ProviderRule,
   entry: EnvEntry,
+  nowMs: number,
   file?: string,
   restUrl?: EnvEntry
 ): Finding {
@@ -72,6 +73,11 @@ function findingFromRule(
   if (restUrl) {
     notes.push(`Paired with Upstash REST URL on line ${restUrl.line}.`);
   }
+  const expired = rule.id === "lemonsqueezy-api-key" && decodeJwt(entry.value, nowMs)?.isExpired;
+  const severity = expired ? "low" : rule.severity;
+  if (expired) {
+    notes.push("JWT appears expired based on its exp claim.");
+  }
   return {
     id: rule.id,
     variable: restUrl ? `${restUrl.key} + ${entry.key}` : entry.key,
@@ -81,12 +87,12 @@ function findingFromRule(
     redactedValue: redactSecret(entry.value),
     provider: rule.provider,
     keyType: rule.keyType,
-    severity: rule.severity,
-    baseSeverity: rule.severity,
+    severity,
+    baseSeverity: severity,
     confidence: rule.confidence,
     secretClass: rule.secretClass,
     publicExposure: false,
-    impact: rule.impact,
+    impact: expired ? "The JWT expiration has passed; this key should no longer authorize requests." : rule.impact,
     smallestSafeScope: rule.smallestSafeScope,
     fixSteps: [...rule.fixSteps],
     createKeyUrl: rule.createKeyUrl,
@@ -252,7 +258,7 @@ export function scanFiles(
       if (rule) {
         const restUrl = findUpstashRestUrl(rule, entry, entries);
         allTagged.push({
-          finding: findingFromRule(rule, entry, input.file, restUrl),
+          finding: findingFromRule(rule, entry, nowMs, input.file, restUrl),
           secretVariables: restUrl ? [entry.key] : undefined,
           pairGroup: rule.pairGroup,
           pairRole: rule.pairRole,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROVIDER_RULES, scanEnv, scanFiles } from "../src/index.js";
+import { PROVIDER_RULES, scanEnv, scanFiles, shouldFail } from "../src/index.js";
 import { FAKE, makeJwt } from "./fixtures.js";
 
 describe("provider rules metadata", () => {
@@ -166,6 +166,19 @@ describe("payment and developer provider rules", () => {
     expect(ids).not.toContain("clerk-publishable-key");
     expect(ids).not.toContain("paddle-client-token");
     expect(ids).not.toContain("lemonsqueezy-api-key");
+  });
+
+  it("keeps expired Lemon Squeezy keys below the default gate and explains why", () => {
+    const nowMs = Date.UTC(2026, 11, 15);
+    const expiredKey = FAKE.lemonSqueezyApiKey(nowMs / 1000 - 1);
+    const report = scanEnv(`LEMONSQUEEZY_API_KEY=${expiredKey}`, ".env", { nowMs });
+    expect(report.findings).toMatchObject([{
+      id: "lemonsqueezy-api-key",
+      severity: "low",
+      baseSeverity: "low",
+      notes: expect.arrayContaining(["JWT appears expired based on its exp claim."]),
+    }]);
+    expect(shouldFail(report, "high")).toBe(false);
   });
 
   it("leaves placeholders and Sentry DSNs alone and uses generic rules for other formats", () => {
