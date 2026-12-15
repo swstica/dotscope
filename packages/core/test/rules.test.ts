@@ -168,7 +168,7 @@ describe("payment and developer provider rules", () => {
     expect(ids).not.toContain("lemonsqueezy-api-key");
   });
 
-  it("does not treat placeholders and public Sentry DSNs as secrets", () => {
+  it("leaves placeholders and Sentry DSNs alone and uses generic rules for other formats", () => {
     const otherJwt = makeJwt({ aud: "example", exp: 2015360000 }).replace(/\.[^.]+$/, "." + "0".repeat(512));
     const report = scanEnv([
       "RAZORPAY_KEY_SECRET=yourrazorpaykeysecretabc",
@@ -176,7 +176,10 @@ describe("payment and developer provider rules", () => {
       "SENTRY_DSN=https://00000000000000000000000000000000@o0.ingest.sentry.io/1",
       `LEMONSQUEEZY_API_KEY=${otherJwt}`,
     ].join("\n"), ".env", { nowMs: Date.UTC(2033, 8, 1) });
-    expect(report.findings).toMatchObject([{ id: "generic-jwt", variable: "LEMONSQUEEZY_API_KEY" }]);
+    expect(report.findings).toMatchObject([
+      { id: "heuristic-generic-secret", variable: "PADDLE_API_KEY" },
+      { id: "generic-jwt", variable: "LEMONSQUEEZY_API_KEY" },
+    ]);
   });
 });
 
