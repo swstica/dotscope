@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROVIDER_RULES, scanEnv } from "../src/index.js";
+import { PROVIDER_RULES, scanEnv, scanFiles } from "../src/index.js";
 import { FAKE } from "./fixtures.js";
 
 describe("provider rules metadata", () => {
@@ -13,6 +13,85 @@ describe("provider rules metadata", () => {
       expect(rule.docUrl).toMatch(/^https:\/\//);
       expect(rule.lastVerified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+  });
+});
+
+describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () => {
+  it.each([
+    ["MAIL_KEY", FAKE.resendApiKey(), "resend-api-key", "Resend", "high", "re_…5678", "Sending access"],
+    ["UPSTASH_REDIS_REST_TOKEN", FAKE.upstashRedisToken(), "upstash-redis-rest-token", "Upstash", "high", "AX00…abc=", "Redis ACL"],
+    ["QUEUE_CREDENTIAL", FAKE.upstashQstashToken(), "upstash-qstash-token", "Upstash", "high",
+      `eyJVc2VySUQiOi…${FAKE.upstashQstashToken().slice(-4)}`, "Read-only token"],
+    ["UPSTASH_VECTOR_REST_TOKEN", FAKE.upstashVectorToken(), "upstash-vector-rest-token", "Upstash", "high", "AAEF…xyz=", "Read Only token"],
+    ["SOCIAL_TOKEN", FAKE.xBearerToken(), "x-bearer-token", "X / Twitter", "medium", `${"A".repeat(22)}…abcd`, "app-only access"],
+    ["TWITTER_API_KEY", FAKE.xApiKey(), "x-api-key", "X / Twitter", "low", "0000…abcd", "Read only"],
+    ["X_API_KEY_SECRET", FAKE.xApiKeySecret(), "x-api-key-secret", "X / Twitter", "high", "0000…abcd", "OAuth 2.0 with PKCE"],
+    ["TWITTER_ACCESS_TOKEN", FAKE.xAccessToken(), "x-user-access-token", "X / Twitter", "high", "0000…abcd", "tweet.read"],
+    ["PAYMENT_KEY", FAKE.dodoApiKey("live"), "dodo-api-key", "Dodo Payments", "high", "dodo_live_…abcd", "unused resources to None"],
+    ["PAYMENT_KEY", FAKE.dodoApiKey("test"), "dodo-test-api-key", "Dodo Payments", "low", "dodo_test_…abcd", "test and live keys separate"],
+    ["DODO_PAYMENTS_API_KEY", FAKE.dodoLegacyApiKey(), "dodo-legacy-api-key", "Dodo Payments", "high", "1111…abcd", "mode-specific key"],
+    ["GOOGLE_API_KEY", FAKE.googleAuthorizationKey(), "google-authorization-key", "Google / Firebase", "high", "AQ.…AbCd", "dedicated service account"],
+  ])("detects %s with an appropriate fingerprint and scoped advice", (key, value, id, provider, severity, fingerprint, scope) => {
+    const report = scanEnv(`${key}=${value}`, ".env");
+    expect(report.findings).toMatchObject([{
+      id, provider, severity, redactedValue: fingerprint, secretClass: "secret",
+      smallestSafeScope: expect.stringContaining(scope),
+      notes: [expect.stringContaining("Exact scopes cannot be read offline")],
+    }]);
+    expect(JSON.stringify(report)).not.toContain(value);
+  });
+
+  it.each([
+    ["UPSTASH_REDIS_REST", "fixture-redis.upstash.io", FAKE.upstashRedisToken(), "upstash-redis-rest-token"],
+    ["QSTASH", "qstash-eu-central-1.upstash.io", FAKE.upstashQstashToken(), "upstash-qstash-token"],
+    ["UPSTASH_VECTOR_REST", "fixture-vector.upstash.io", FAKE.upstashVectorToken(), "upstash-vector-rest-token"],
+  ])("pairs %s only with its REST URL, keeping the token line and fingerprint", (prefix, host, value, id) => {
+    const url = `${prefix}_URL`;
+    const token = `${prefix}_TOKEN`;
+    const report = scanEnv(`${token}=${value}\n${url}=https://${host}\n`, ".env");
+    expect(report.findings).toMatchObject([{
+      id, line: 1, variable: `${url} + ${token}`, variables: [url, token],
+      notes: expect.arrayContaining(["Paired with Upstash REST URL on line 2."]),
+    }]);
+    expect(JSON.stringify(report)).not.toContain(host);
+  });
+
+  it("does not pair cross-file, ambiguous, wrong-product, or lookalike REST URLs", () => {
+    const token = `UPSTASH_REDIS_REST_TOKEN=${FAKE.upstashRedisToken()}`;
+    const url = "UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io";
+    const splitFiles = scanFiles([{ file: ".env", content: token }, { file: ".env.local", content: url }]);
+    for (const report of [
+      splitFiles,
+      scanEnv(`${url}\n${url}\n${token}`),
+      scanEnv(`${url}.example.com\n${token}`),
+      scanEnv(`${url.replace("fixture-redis", "fixture-vector")}\n${token}`),
+    ]) {
+      expect(report.findings).toMatchObject([{ variables: ["UPSTASH_REDIS_REST_TOKEN"] }]);
+    }
+    expect(scanEnv(url).findings).toEqual([]);
+  });
+
+  it("escalates a public Upstash token even when paired", () => {
+    const report = scanEnv([
+      "NEXT_PUBLIC_UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io",
+      `NEXT_PUBLIC_UPSTASH_REDIS_REST_TOKEN=${FAKE.upstashRedisToken()}`,
+    ].join("\n"));
+    expect(report.findings).toMatchObject([{
+      id: "upstash-redis-rest-token", severity: "critical", baseSeverity: "high", publicExposure: true, line: 2,
+    }]);
+  });
+
+  it("does not assign provider rules to lookalikes or unlabeled opaque values", () => {
+    const report = scanEnv([
+      "LABEL=AQ.average_response_time",
+      "DISPLAY=re_33333333_short",
+      "DODO_PAYMENTS_API_KEY=dodo_test_short",
+      "QSTASH_TOKEN=your_token_here",
+      `APP_ID=${FAKE.xApiKey()}`,
+      `REDIS_TOKEN=${FAKE.upstashRedisToken()}`,
+      `VECTOR_TOKEN=${FAKE.upstashVectorToken()}`,
+    ].join("\n"));
+    expect(report.findings).toEqual([]);
   });
 });
 

@@ -77,6 +77,19 @@ export const FAKE = {
 
   sendgridApiKey: () => ["SG", "0".repeat(22), "a".repeat(39) + "9876"].join("."),
 
+  resendApiKey: () => ["re", "2".repeat(8), "3".repeat(20) + "5678"].join("_"),
+  upstashRedisToken: () => "AX" + "0".repeat(36) + "abc=",
+  upstashQstashToken: () =>
+    Buffer.from(JSON.stringify({ UserID: "00000000-0000-4000-8000-000000000000", Password: "fake".repeat(12) })).toString("base64"),
+  upstashVectorToken: () => "AAEFMA" + "1".repeat(76) + "xyz=",
+  xBearerToken: () => "A".repeat(22) + "0".repeat(40) + "%2F" + "1".repeat(33) + "abcd",
+  xApiKey: () => "0".repeat(21) + "abcd",
+  xApiKeySecret: () => "0".repeat(46) + "abcd",
+  xAccessToken: () => "0".repeat(10) + "-" + "1".repeat(36) + "abcd",
+  dodoApiKey: (mode: "live" | "test") => ["dodo", mode, "0".repeat(20) + "abcd"].join("_"),
+  dodoLegacyApiKey: () => "1".repeat(28) + "abcd",
+  googleAuthorizationKey: () => ["AQ", "0".repeat(46) + "AbCd"].join("."),
+
   pemPrivateKey: () =>
     [
       "-----BEGIN " + "PRIVATE KEY-----",
