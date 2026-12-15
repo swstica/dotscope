@@ -247,13 +247,17 @@ function groupDuplicates(items: MergedFinding[]): Finding[] {
       b.locations.length - a.locations.length ||
       compareLocations(a.finding, b.finding)
     );
-    const representative = group[0]!.finding;
+    const strongest = group[0]!;
+    const representative = group.find(({ locations }) => locations.length > 1)?.finding ?? strongest.finding;
+    const exposed = strongest.finding.publicExposure && !representative.publicExposure
+      ? applyPublicPrefixCheck(representative, strongest.secretVariables)
+      : representative;
     const baseSeverity = group.reduce((highest, { finding }) =>
       SEVERITY_RANK[finding.baseSeverity] > SEVERITY_RANK[highest] ? finding.baseSeverity : highest,
       representative.baseSeverity
     );
     const locations = group.flatMap((item) => item.locations).sort(compareLocations);
-    findings.push({ ...representative, baseSeverity, locations });
+    findings.push({ ...exposed, severity: strongest.finding.severity, baseSeverity, locations });
   }
   return findings;
 }

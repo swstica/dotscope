@@ -89,7 +89,9 @@ When an identical secret value occurs in several scanned files, dotscope
 applies suppressions first, then reports the remaining occurrences as one
 finding with the highest severity. The table lists all locations. In JSON,
 grouped findings have a `locations` array with each file, variable, and line;
-the top-level location and guidance describe a highest-severity occurrence.
+the top-level location identifies the representative occurrence, preferring a
+complete credential pair when available. Severity and public-exposure
+guidance reflect the whole group.
 SARIF includes those locations in a single result. Matching uses an internal
 hash that is never included in the report.
 
