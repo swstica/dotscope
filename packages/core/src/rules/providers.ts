@@ -5,6 +5,60 @@ import type { ProviderRule } from "../types.js";
 const LAST_VERIFIED = "2026-12-09";
 
 export const PROVIDER_RULES: readonly ProviderRule[] = [
+
+  // Clerk uses the same sk_/pk_ prefixes as Stripe.
+  {
+    id: "clerk-secret-key",
+    provider: "Clerk",
+    keyType: "Backend API secret key (sk_live_ / sk_test_)",
+    pattern: /^sk_(?:live|test)_[A-Za-z0-9_-]{24,}$/,
+    keyNamePattern: /(?:^|_)CLERK_(?:API_)?SECRET_KEY$/i,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can authenticate to a Clerk instance's Backend API and read or administer users and sessions in that instance.",
+    smallestSafeScope:
+      "Keep the secret server-side, use a separate development instance outside production, and give clients only the publishable key.",
+    fixSteps: [
+      "Rotate the secret for the affected instance and review recent administrative activity.",
+    ],
+    createKeyUrl: "https://dashboard.clerk.com/",
+    revokeKeyUrl: "https://dashboard.clerk.com/",
+    docUrl: "https://clerk.com/docs/guides/development/clerk-environment-variables",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "clerk-publishable-key",
+    provider: "Clerk",
+    keyType: "Publishable key (pk_live_ / pk_test_)",
+    pattern: /^pk_(?:live|test)_[A-Za-z0-9+/_-]{12,}={0,2}$/,
+    validator: (value) => {
+      try {
+        const host = atob(value.slice(8).replace(/-/g, "+").replace(/_/g, "/"));
+        return /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}\$$/.test(host);
+      } catch {
+        return false;
+      }
+    },
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Identifies the Clerk Frontend API host. It does not authorize administrative Backend API calls.",
+    smallestSafeScope:
+      "Use the publishable key for the intended Clerk instance in frontend code; retain the secret key only on the server.",
+    fixSteps: [
+      "Verify that the production frontend points at the intended Clerk instance.",
+    ],
+    createKeyUrl: "https://dashboard.clerk.com/",
+    revokeKeyUrl: "https://dashboard.clerk.com/",
+    docUrl: "https://clerk.com/docs/guides/how-clerk-works/overview",
+    lastVerified: LAST_VERIFIED,
+  },
+
   // 1. Stripe
   {
     id: "stripe-live-secret",
@@ -1074,6 +1128,177 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     createKeyUrl: "https://app.lemonsqueezy.com/settings/api",
     revokeKeyUrl: "https://app.lemonsqueezy.com/settings/api",
     docUrl: "https://docs.lemonsqueezy.com/api/getting-started/requests",
+    lastVerified: LAST_VERIFIED,
+  },
+
+
+  // 15. Developer tools
+  {
+    id: "cloudflare-global-api-key",
+    provider: "Cloudflare",
+    keyType: "Global API key (cfk_)",
+    pattern: /^cfk_[A-Za-z0-9_-]{41,}$/,
+    severity: "critical",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: true,
+    impact:
+      "Grants access to Cloudflare APIs with the user's privileges when used with the account email, including account and zone changes.",
+    smallestSafeScope:
+      "Replace the Global API Key with an API token limited to the required actions and account or zone.",
+    fixSteps: [
+      "Migrate integrations to scoped tokens and rotate the Global API Key in the Cloudflare dashboard.",
+    ],
+    createKeyUrl: "https://dash.cloudflare.com/",
+    revokeKeyUrl: "https://dash.cloudflare.com/",
+    docUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "cloudflare-api-token",
+    provider: "Cloudflare",
+    keyType: "User or account API token (cfut_ / cfat_)",
+    pattern: /^cf(?:ut|at)_[A-Za-z0-9_-]{41,}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can act on Cloudflare accounts, zones, or services granted to the token. Write permissions may authorize DNS or deployment changes.",
+    smallestSafeScope:
+      "Grant only the required permissions on the intended account or zone (for example, DNS Edit on one zone). Limit client IPs and validity where practical.",
+    fixSteps: [
+      "Create a scoped replacement in the Cloudflare dashboard and revoke the exposed token.",
+    ],
+    createKeyUrl: "https://dash.cloudflare.com/",
+    revokeKeyUrl: "https://dash.cloudflare.com/",
+    docUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "sentry-personal-token",
+    provider: "Sentry",
+    keyType: "Personal auth token (sntryu_)",
+    pattern: /^sntryu_[a-f0-9]{64}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access Sentry projects and organizations available to the user, subject to the token's permissions.",
+    smallestSafeScope:
+      "For CI releases use a dedicated organization token. For user tools grant only the required read or write scopes.",
+    fixSteps: [
+      "Create a narrower replacement and revoke the exposed personal token in Sentry settings.",
+    ],
+    createKeyUrl: "https://sentry.io/settings/",
+    revokeKeyUrl: "https://sentry.io/settings/",
+    docUrl: "https://docs.sentry.io/account/auth-tokens/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "sentry-org-token",
+    provider: "Sentry",
+    keyType: "Organization or service account auth token (sntrys_ / sntrym_)",
+    pattern: /^sntry[sm]_[A-Za-z0-9+/]+={0,2}_[A-Za-z0-9+/]{43}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access organization resources or perform automation such as managing releases, subject to the token's permissions.",
+    smallestSafeScope:
+      "Use a dedicated token for each workload and target organization. Grant only required permissions, such as the release permissions needed to upload artifacts.",
+    fixSteps: [
+      "Replace the token in CI or the service configuration and revoke the exposed token.",
+    ],
+    createKeyUrl: "https://sentry.io/settings/",
+    revokeKeyUrl: "https://sentry.io/settings/",
+    docUrl: "https://docs.sentry.io/account/auth-tokens/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "posthog-personal-api-key",
+    provider: "PostHog",
+    keyType: "Personal API key (phx_)",
+    pattern: /^phx_[A-Za-z0-9_-]{43,49}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read private project data and change project resources if allowed by the key's scopes.",
+    smallestSafeScope:
+      "Limit project access and grant only the resource scopes this workload needs. Use OAuth for apps installed by other users.",
+    fixSteps: [
+      "Create a narrowly scoped replacement, deploy it server-side, and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://app.posthog.com/settings/user-api-keys",
+    revokeKeyUrl: "https://app.posthog.com/settings/user-api-keys",
+    docUrl: "https://posthog.com/docs/api/personal-api-keys",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "posthog-project-token",
+    provider: "PostHog",
+    keyType: "Project token (phc_)",
+    pattern: /^phc_[A-Za-z0-9_-]{43,44}$/,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Designed for client-side event ingestion and feature flags, not private API access. A public token can still receive unwanted events.",
+    smallestSafeScope:
+      "Use the project token in client SDKs; put personal API keys only on the server and use separate test and production projects.",
+    fixSteps: [
+      "Confirm the client configuration contains only a project token.",
+    ],
+    createKeyUrl: "https://app.posthog.com/",
+    revokeKeyUrl: "https://app.posthog.com/",
+    docUrl: "https://posthog.com/docs/api",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "linear-api-key",
+    provider: "Linear",
+    keyType: "Personal API key (lin_api_)",
+    pattern: /^lin_api_[A-Za-z0-9]{40}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read or modify Linear workspace data within the key's permissible teams and operations.",
+    smallestSafeScope:
+      "Limit the key to the required teams and permissions. Use read access for reporting or a specific issue/comment permission instead of full access.",
+    fixSteps: [
+      "Create a replacement in Security & Access, migrate the integration, and revoke the old key.",
+    ],
+    createKeyUrl: "https://linear.app/settings/account/security",
+    revokeKeyUrl: "https://linear.app/settings/account/security",
+    docUrl: "https://linear.app/docs/api-and-webhooks",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "linear-oauth-token",
+    provider: "Linear",
+    keyType: "OAuth access token (lin_oauth_)",
+    pattern: /^lin_oauth_[A-Za-z0-9_-]{32,128}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can read workspace data or act through the authorized app according to the approved scopes.",
+    smallestSafeScope:
+      "Request only the required OAuth scopes, such as read for reporting or issues:create for issue intake.",
+    fixSteps: [
+      "Revoke the app authorization or exposed token and reauthorize it with reduced scopes.",
+    ],
+    createKeyUrl: "https://linear.app/settings/account/security",
+    revokeKeyUrl: "https://linear.app/settings/account/security",
+    docUrl: "https://linear.app/developers/oauth-2-0-authentication",
     lastVerified: LAST_VERIFIED,
   },
 
