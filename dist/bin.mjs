@@ -2114,6 +2114,9 @@ function applyPublicPrefixCheck(finding, checkedVariables = finding.variables) {
   return finding;
 }
 
+// packages/core/dist/scanner.js
+import { createHash } from "node:crypto";
+
 // packages/core/dist/types.js
 var SEVERITY_ORDER = [
   "info",
@@ -2203,6 +2206,12 @@ function findingFromRule(rule, entry, nowMs, file, restUrl) {
     notes: notes.length > 0 ? notes : void 0
   };
 }
+function getLocation({ file, variable, line }) {
+  return { file, variable, line };
+}
+function hashValue(value) {
+  return createHash("sha256").update(value, "utf16le").digest("hex");
+}
 function mergePairedFindings(items) {
   const consumed = /* @__PURE__ */ new Set();
   const merged = [];
@@ -2242,7 +2251,10 @@ function mergePairedFindings(items) {
             secretClass: "secret",
             notes
           },
-          secretVariables
+          secretVariables,
+          valueHash: secretItem.valueHash,
+          locations: [getLocation(idItem.finding), getLocation(secretItem.finding)],
+          aliasSource: secretItem.finding
         });
         continue;
       }
@@ -2250,10 +2262,54 @@ function mergePairedFindings(items) {
     consumed.add(i);
     merged.push({
       finding: current.finding,
-      secretVariables: current.secretVariables ?? current.finding.variables
+      secretVariables: current.secretVariables ?? current.finding.variables,
+      valueHash: current.valueHash,
+      locations: current.locations ?? [getLocation(current.finding)],
+      aliasSource: current.aliasSource
     });
   }
   return merged;
+}
+function compareLocations(a, b) {
+  return (a.file ?? "").localeCompare(b.file ?? "") || a.line - b.line;
+}
+function compareSeverity(a, b) {
+  return SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
+}
+function compareAliasSources(a, b) {
+  return compareSeverity(a, b) || a.id.localeCompare(b.id) || compareLocations(a, b);
+}
+function groupDuplicates(items) {
+  const findings = [];
+  const byValue = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    if (item.valueHash === void 0) {
+      findings.push(item.finding);
+      continue;
+    }
+    const group = byValue.get(item.valueHash);
+    if (group)
+      group.push(item);
+    else
+      byValue.set(item.valueHash, [item]);
+  }
+  for (const group of byValue.values()) {
+    if (new Set(group.map(({ finding }) => finding.file)).size === 1) {
+      for (const { finding, inferred } of group) {
+        if (!inferred)
+          findings.push(finding);
+      }
+      continue;
+    }
+    group.sort((a, b) => compareSeverity(a.finding, b.finding) || Number(b.finding.publicExposure) - Number(a.finding.publicExposure) || b.locations.length - a.locations.length || compareLocations(a.finding, b.finding));
+    const strongest = group[0];
+    const representative = group.find(({ locations: locations2 }) => locations2.length > 1)?.finding ?? strongest.finding;
+    const exposed = strongest.finding.publicExposure && !representative.publicExposure ? applyPublicPrefixCheck(representative, strongest.secretVariables) : representative;
+    const baseSeverity = group.reduce((highest, { finding }) => SEVERITY_RANK[finding.baseSeverity] > SEVERITY_RANK[highest] ? finding.baseSeverity : highest, representative.baseSeverity);
+    const locations = group.flatMap((item) => item.locations).sort(compareLocations);
+    findings.push({ ...exposed, severity: strongest.finding.severity, baseSeverity, locations });
+  }
+  return findings;
 }
 function buildSummary(totalEntries, findings, suppressedFindings) {
   const counts = {
@@ -2286,9 +2342,10 @@ function buildSummary(totalEntries, findings, suppressedFindings) {
 function scanFiles(inputs, options = {}) {
   const nowMs = options.nowMs ?? Date.now();
   const scannedAt = options.scannedAt ?? new Date(nowMs).toISOString();
-  const allTagged = [];
+  const paired = [];
   const allWarnings = [];
   const fileNames = [];
+  const unmatched = [];
   let totalEntries = 0;
   for (const input of inputs) {
     if (input.file) {
@@ -2297,50 +2354,61 @@ function scanFiles(inputs, options = {}) {
     const { entries, warnings } = parseEnv(input.content);
     totalEntries += entries.length;
     allWarnings.push(...warnings);
+    const tagged = [];
     for (const entry of entries) {
       const rule = matchProviderRule(entry);
-      if (rule) {
-        const restUrl = findUpstashRestUrl(rule, entry, entries);
-        allTagged.push({
-          finding: findingFromRule(rule, entry, nowMs, input.file, restUrl),
-          secretVariables: restUrl ? [entry.key] : void 0,
-          pairGroup: rule.pairGroup,
-          pairRole: rule.pairRole
-        });
+      const restUrl = rule ? findUpstashRestUrl(rule, entry, entries) : void 0;
+      const finding = rule ? findingFromRule(rule, entry, nowMs, input.file, restUrl) : analyzeJwt(entry, input.file, nowMs) ?? analyzeConnectionString(entry, input.file) ?? analyzeHeuristic(entry, input.file);
+      if (!finding) {
+        if (inputs.length > 1) {
+          unmatched.push({ file: input.file, variable: entry.key, line: entry.line, valueHash: hashValue(entry.value) });
+        }
         continue;
       }
-      const jwtFinding = analyzeJwt(entry, input.file, nowMs);
-      if (jwtFinding) {
-        allTagged.push({ finding: jwtFinding });
-        continue;
-      }
-      const connFinding = analyzeConnectionString(entry, input.file);
-      if (connFinding) {
-        allTagged.push({ finding: connFinding });
-        continue;
-      }
-      const heuristicFinding = analyzeHeuristic(entry, input.file);
-      if (heuristicFinding) {
-        allTagged.push({ finding: heuristicFinding });
-      }
+      const valueHash = inputs.length > 1 && finding.secretClass === "secret" ? hashValue(entry.value) : void 0;
+      tagged.push({
+        finding,
+        valueHash,
+        secretVariables: restUrl ? [entry.key] : void 0,
+        locations: restUrl ? [
+          { file: input.file, variable: restUrl.key, line: restUrl.line },
+          { file: input.file, variable: entry.key, line: entry.line }
+        ] : void 0,
+        aliasSource: valueHash !== void 0 && restUrl && rule ? findingFromRule(rule, entry, nowMs, input.file) : void 0,
+        pairGroup: rule?.pairGroup,
+        pairRole: rule?.pairRole
+      });
     }
+    paired.push(...mergePairedFindings(tagged));
   }
-  const paired = mergePairedFindings(allTagged);
   let suppressedFindings = 0;
-  const findings = paired.map(({ finding, secretVariables }) => applyPublicPrefixCheck(finding, secretVariables)).filter((finding) => {
-    if (!options.ignore?.(finding))
-      return true;
-    suppressedFindings++;
-    return false;
-  }).sort((a, b) => {
-    const sevDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
-    if (sevDiff !== 0)
-      return sevDiff;
-    const fileDiff = (a.file ?? "").localeCompare(b.file ?? "");
-    if (fileDiff !== 0)
-      return fileDiff;
-    return a.line - b.line;
-  });
+  const unsuppressed = [];
+  function retain(item) {
+    const finding = applyPublicPrefixCheck(item.finding, item.secretVariables);
+    if (options.ignore?.(finding)) {
+      suppressedFindings++;
+      return false;
+    }
+    unsuppressed.push({ ...item, finding });
+    return true;
+  }
+  const retainedSources = /* @__PURE__ */ new Map();
+  for (const item of paired) {
+    if (!retain(item) || item.valueHash === void 0)
+      continue;
+    const source = item.aliasSource ?? item.finding;
+    const existing = retainedSources.get(item.valueHash);
+    if (!existing || compareAliasSources(source, existing) < 0)
+      retainedSources.set(item.valueHash, source);
+  }
+  for (const { valueHash, ...location } of unmatched) {
+    const source = retainedSources.get(valueHash);
+    if (!source)
+      continue;
+    const finding = { ...source, ...location, variables: [location.variable] };
+    retain({ finding, secretVariables: finding.variables, valueHash, locations: [location], inferred: true });
+  }
+  const findings = groupDuplicates(unsuppressed).sort((a, b) => compareSeverity(a, b) || compareLocations(a, b));
   return {
     version: CORE_VERSION,
     scannedAt,
@@ -2430,9 +2498,14 @@ function renderSummaryTable(findings, color) {
 function renderFindingDetail(f, index, color) {
   const location = f.file ? `${sanitizeTerminal(f.file)}:${f.line}` : `line ${f.line}`;
   const title = `${index + 1}. [${f.severity.toUpperCase()}] ${sanitizeTerminal(f.variable)} \u2014 ${sanitizeTerminal(f.provider)} ${sanitizeTerminal(f.keyType)}`;
+  const value = `Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`;
   const lines = [
     paint(title, ANSI.bold, color),
-    `   Location:  ${location}  |  Value: ${sanitizeTerminal(f.redactedValue)}  |  Confidence: ${f.confidence}`,
+    ...f.locations ? [
+      `   ${value}`,
+      "   Locations:",
+      ...f.locations.map(({ file, line, variable }) => `     ${file ? `${sanitizeTerminal(file)}:${line}` : `line ${line}`}  ${sanitizeTerminal(variable)}`)
+    ] : [`   Location:  ${location}  |  ${value}`],
     `   Impact:    ${sanitizeTerminal(f.impact)}`,
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`
   ];
@@ -5318,7 +5391,7 @@ function loadIgnore(cwd, files, explicitPath) {
 }
 
 // packages/cli/dist/live-aws.js
-import { createHash, createHmac } from "node:crypto";
+import { createHash as createHash2, createHmac } from "node:crypto";
 
 // packages/cli/dist/live-request.js
 import { setTimeout as delay } from "node:timers/promises";
@@ -5383,7 +5456,7 @@ function createLiveRequest(announce) {
 var STS_REGION = "us-east-1";
 var STS_SERVICE = "sts";
 function sha256(text) {
-  return createHash("sha256").update(text).digest("hex");
+  return createHash2("sha256").update(text).digest("hex");
 }
 function hmac(key, text) {
   return createHmac("sha256", key).update(text).digest();
@@ -5632,10 +5705,13 @@ function formatSarif(report, verifiedByFinding) {
       message: {
         text: finding.publicExposure ? "Credential exposed through a public environment variable. Value omitted." : `Detected ${finding.id}. Value omitted.`
       },
-      locations: uri ? [{
+      locations: finding.locations ? finding.locations.flatMap(({ file, line, variable }) => file === void 0 ? [] : [{
+        physicalLocation: physicalLocation(artifactUri(file), line),
+        message: { text: variable }
+      }]) : uri ? [{
         physicalLocation: physicalLocation(uri, pair2?.tokenLine ?? finding.line)
       }] : void 0,
-      relatedLocations: uri && pair2 ? [{
+      relatedLocations: !finding.locations && uri && pair2 ? [{
         id: 1,
         physicalLocation: physicalLocation(uri, pair2.sidLine),
         message: { text: "Paired Twilio Account SID." }
