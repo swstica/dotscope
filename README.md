@@ -83,6 +83,59 @@ without suppressions. Suppressed findings are excluded from the output details,
 `--fail-on` threshold and `--live` checks. The table shows their count, and
 JSON reports it as `summary.suppressedFindings`.
 
+### Pull request checks with GitHub Actions
+
+The composite action runs the bundled CLI with Node.js 22.12+ and Bash. The
+scan makes no outbound requests, installs no packages, and never runs live
+checks. Runner setup and optional SARIF upload are separate from the scan.
+
+```yaml
+name: Check environment files
+on: pull_request
+
+permissions:
+  contents: read
+  # security-events: write # Enable if you uncomment the upload step.
+
+jobs:
+  dotscope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - uses: swstica/dotscope@REPLACE_WITH_FULL_COMMIT_SHA
+        with:
+          path: .env.example
+          fail-on: none
+          format: sarif
+          sarif-file: dotscope.sarif
+      # Optional: upload the report to GitHub Code Scanning.
+      # - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      #   with:
+      #     sarif_file: dotscope.sarif
+```
+
+Replace `REPLACE_WITH_FULL_COMMIT_SHA` with the full 40-character SHA of a
+reviewed dotscope commit that contains the action. Point `path` to a file
+available in the checkout; never commit real credentials to make them
+available to the workflow. Only enable upload in repositories with
+[GitHub Code Scanning](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning)
+available and where the workflow is allowed to upload SARIF.
+This example reports findings without failing the check so the upload can run.
+Set `fail-on: high` to block pull requests with high or critical findings.
+
+| Input | Description | Default |
+| --- | --- | --- |
+| `path` | One checkout-relative file path, not a glob. If omitted, the CLI discovers root `.env` and `.env.*` files, excluding standard templates. | auto-discover |
+| `fail-on` | Fail for findings at or above `info`, `low`, `medium`, `high`, or `critical`. Set to `none` to report findings without failing. | `high` |
+| `format` | Report format: `table`, `json`, or `sarif`. | `table` |
+| `sarif-file` | Write to a new file relative to the checkout when `format: sarif`. The action won't overwrite an existing report. | log to stdout |
+| `ignore-file` | Checkout-relative path to an explicit [ignore file](#suppress-expected-findings). | auto-discover |
+
 ### GitHub Code Scanning
 
 From the root of the project you want to scan, export SARIF 2.1.0:

@@ -1,0 +1,72 @@
+name: dotscope
+description: Scan .env files for secret exposure without making network requests.
+inputs:
+  path:
+    description: Single file path relative to the checkout. Leave empty to discover root .env files.
+    required: false
+  fail-on:
+    description: Minimum severity that fails the step (info, low, medium, high, critical, or none).
+    required: false
+    default: high
+  format:
+    description: Report format (table, json, or sarif).
+    required: false
+    default: table
+  sarif-file:
+    description: New file to write when format is sarif. Leave empty to log the report.
+    required: false
+  ignore-file:
+    description: Override the automatically discovered .dotscopeignore file.
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Scan .env files
+      shell: bash
+      env:
+        DOTSCOPE_PATH: ${{ inputs.path }}
+        DOTSCOPE_FAIL_ON: ${{ inputs.fail-on }}
+        DOTSCOPE_FORMAT: ${{ inputs.format }}
+        DOTSCOPE_SARIF_FILE: ${{ inputs.sarif-file }}
+        DOTSCOPE_IGNORE_FILE: ${{ inputs.ignore-file }}
+      run: |
+        case "$DOTSCOPE_FAIL_ON" in
+          info|low|medium|high|critical|none) ;;
+          *) echo 'dotscope: fail-on must be info, low, medium, high, critical, or none' >&2; exit 2 ;;
+        esac
+        case "$DOTSCOPE_FORMAT" in
+          table|json|sarif) ;;
+          *) echo 'dotscope: format must be table, json, or sarif' >&2; exit 2 ;;
+        esac
+        if [[ -n "$DOTSCOPE_SARIF_FILE" && "$DOTSCOPE_FORMAT" != sarif ]]; then
+          echo 'dotscope: sarif-file requires format: sarif' >&2
+          exit 2
+        fi
+        for input_path in "$DOTSCOPE_PATH" "$DOTSCOPE_IGNORE_FILE" "$DOTSCOPE_SARIF_FILE"; do
+          if [[ "$input_path" == *[[:cntrl:]]* ]]; then
+            echo 'dotscope: paths must not contain control characters' >&2
+            exit 2
+          fi
+        done
+
+        cd -- "$GITHUB_WORKSPACE"
+        args=(--format="$DOTSCOPE_FORMAT" --fail-on="$DOTSCOPE_FAIL_ON")
+        if [[ -n "$DOTSCOPE_IGNORE_FILE" ]]; then
+          args+=(--ignore-file="$DOTSCOPE_IGNORE_FILE")
+        fi
+        if [[ -n "$DOTSCOPE_PATH" ]]; then
+          args+=(-- "$DOTSCOPE_PATH")
+        fi
+
+        if [[ -n "$DOTSCOPE_SARIF_FILE" ]]; then
+          status=0
+          report=$(node "$GITHUB_ACTION_PATH/dist/bin.mjs" "${args[@]}") || status=$?
+          if (( status > 1 )); then
+            exit "$status"
+          fi
+          set -o noclobber
+          printf '%s\n' "$report" > "$DOTSCOPE_SARIF_FILE"
+          exit "$status"
+        else
+          node "$GITHUB_ACTION_PATH/dist/bin.mjs" "${args[@]}"
+        fi
