@@ -18,8 +18,8 @@ describe("cross-file duplicate findings", () => {
       expect(report.findings).toMatchObject([{
         id: "upstash-redis-rest-token", severity, publicExposure: severity === "critical",
         locations: [
-          { file: ".env", variable: "UPSTASH_REDIS_REST_URL", line: 1 },
           { file: ".env", variable: "UPSTASH_REDIS_REST_TOKEN", line: 2 },
+          { file: ".env", variable: "UPSTASH_REDIS_REST_URL", line: 1 },
           { file: ".env", variable: "CACHE_TOKEN", line: 3 },
           { file: ".env.local", variable: alias, line: 1 },
         ],

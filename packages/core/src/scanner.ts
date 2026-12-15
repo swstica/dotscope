@@ -196,7 +196,7 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
           },
           secretVariables,
           valueHash: secretItem.valueHash,
-          locations: [getLocation(idItem.finding), getLocation(secretItem.finding)],
+          locations: [getLocation(secretItem.finding), getLocation(idItem.finding)],
           aliasSource: secretItem.finding,
         });
         continue;
@@ -255,7 +255,8 @@ function groupDuplicates(items: MergedFinding[]): Finding[] {
       compareLocations(a.finding, b.finding)
     );
     const strongest = group[0]!;
-    const representative = group.find(({ locations }) => locations.length > 1)?.finding ?? strongest.finding;
+    const pair = group.find(({ locations }) => locations.length > 1);
+    const representative = pair?.finding ?? strongest.finding;
     const exposed = strongest.finding.publicExposure && !representative.publicExposure
       ? applyPublicPrefixCheck(representative, strongest.secretVariables)
       : representative;
@@ -263,7 +264,10 @@ function groupDuplicates(items: MergedFinding[]): Finding[] {
       SEVERITY_RANK[finding.baseSeverity] > SEVERITY_RANK[highest] ? finding.baseSeverity : highest,
       representative.baseSeverity
     );
-    const locations = group.flatMap((item) => item.locations).sort(compareLocations);
+    const primary = pair?.locations[0];
+    const locations = group.flatMap((item) => item.locations).sort((a, b) =>
+      Number(b === primary) - Number(a === primary) || compareLocations(a, b)
+    );
     findings.push({ ...exposed, severity: strongest.finding.severity, baseSeverity, locations });
   }
   return findings;
@@ -351,8 +355,8 @@ export function scanFiles(
         valueHash,
         secretVariables: restUrl ? [entry.key] : undefined,
         locations: restUrl ? [
-          { file: input.file, variable: restUrl.key, line: restUrl.line },
           { file: input.file, variable: entry.key, line: entry.line },
+          { file: input.file, variable: restUrl.key, line: restUrl.line },
         ] : undefined,
         aliasSource: valueHash !== undefined && restUrl && rule
           ? findingFromRule(rule, entry, nowMs, input.file)

@@ -2253,7 +2253,7 @@ function mergePairedFindings(items) {
           },
           secretVariables,
           valueHash: secretItem.valueHash,
-          locations: [getLocation(idItem.finding), getLocation(secretItem.finding)],
+          locations: [getLocation(secretItem.finding), getLocation(idItem.finding)],
           aliasSource: secretItem.finding
         });
         continue;
@@ -2303,10 +2303,12 @@ function groupDuplicates(items) {
     }
     group.sort((a, b) => compareSeverity(a.finding, b.finding) || Number(b.finding.publicExposure) - Number(a.finding.publicExposure) || b.locations.length - a.locations.length || compareLocations(a.finding, b.finding));
     const strongest = group[0];
-    const representative = group.find(({ locations: locations2 }) => locations2.length > 1)?.finding ?? strongest.finding;
+    const pair2 = group.find(({ locations: locations2 }) => locations2.length > 1);
+    const representative = pair2?.finding ?? strongest.finding;
     const exposed = strongest.finding.publicExposure && !representative.publicExposure ? applyPublicPrefixCheck(representative, strongest.secretVariables) : representative;
     const baseSeverity = group.reduce((highest, { finding }) => SEVERITY_RANK[finding.baseSeverity] > SEVERITY_RANK[highest] ? finding.baseSeverity : highest, representative.baseSeverity);
-    const locations = group.flatMap((item) => item.locations).sort(compareLocations);
+    const primary = pair2?.locations[0];
+    const locations = group.flatMap((item) => item.locations).sort((a, b) => Number(b === primary) - Number(a === primary) || compareLocations(a, b));
     findings.push({ ...exposed, severity: strongest.finding.severity, baseSeverity, locations });
   }
   return findings;
@@ -2371,8 +2373,8 @@ function scanFiles(inputs, options = {}) {
         valueHash,
         secretVariables: restUrl ? [entry.key] : void 0,
         locations: restUrl ? [
-          { file: input.file, variable: restUrl.key, line: restUrl.line },
-          { file: input.file, variable: entry.key, line: entry.line }
+          { file: input.file, variable: entry.key, line: entry.line },
+          { file: input.file, variable: restUrl.key, line: restUrl.line }
         ] : void 0,
         aliasSource: valueHash !== void 0 && restUrl && rule ? findingFromRule(rule, entry, nowMs, input.file) : void 0,
         pairGroup: rule?.pairGroup,
