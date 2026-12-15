@@ -224,6 +224,24 @@ describe("opt-in live checks", () => {
 });
 
 describe("AWS GetCallerIdentity", () => {
+  it("checks a complete AWS pair instead of an equally severe standalone duplicate", async () => {
+    const secret = FAKE.awsSecretKey();
+    writeFileSync(join(cwd, ".env.local"), [
+      `AWS_ACCESS_KEY_ID=${FAKE.awsAccessKeyId()}`,
+      `AWS_SECRET_ACCESS_KEY=${secret}`,
+    ].join("\n"));
+    fetchMock.mockResolvedValueOnce(new Response(
+      '<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">' +
+      "<GetCallerIdentityResult><Arn>arn:aws:iam::000000000000:user/synthetic-user</Arn>" +
+      "<Account>000000000000</Account></GetCallerIdentityResult></GetCallerIdentityResponse>"
+    ));
+
+    const { out } = await scan([`AWS_SECRET_ACCESS_KEY=${secret}`]);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("https://sts.amazonaws.com/", expect.any(Object));
+    expect(finding(out, "aws-access-key-id")).toMatchObject({ file: ".env.local", confidence: "verified" });
+    expect(JSON.parse(out).findings).toHaveLength(1);
+  });
+
   it("signs the fixed STS operation and includes the session token in the signature", () => {
     const accessKey = FAKE.awsStsKeyId();
     const headers = signIdentityRequest(accessKey, "SYNTHETIC-SECRET", "FAKESESSIONONLY", new Date("2026-12-09T00:00:00.000Z"));

@@ -244,6 +244,7 @@ function groupDuplicates(items: MergedFinding[]): Finding[] {
     group.sort((a, b) =>
       compareSeverity(a.finding, b.finding) ||
       Number(b.finding.publicExposure) - Number(a.finding.publicExposure) ||
+      b.locations.length - a.locations.length ||
       compareLocations(a.finding, b.finding)
     );
     const representative = group[0]!.finding;
