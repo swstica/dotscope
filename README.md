@@ -85,11 +85,13 @@ JSON reports it as `summary.suppressedFindings`.
 
 ### GitHub Code Scanning
 
-From the checkout root, export SARIF 2.1.0 for files you want to scan:
+From the root of the project you want to scan, export SARIF 2.1.0:
 
 ```bash
 npx dotscope --format sarif --fail-on none .env > dotscope.sarif
 ```
+
+When scanning a dotscope source checkout, run `npm install` first to build the local CLI.
 
 Upload `dotscope.sarif` with [GitHub's SARIF upload action](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github). Use repository-relative paths for GitHub to match findings to source files; never commit a file that contains real credentials just to make it appear in Code Scanning.
 
@@ -147,6 +149,15 @@ docs/
 The root `dotscope` package bundles the CLI and core into one executable with no runtime dependencies.
 
 ## Development
+
+### Landing page
+
+The shareable landing page lives in [`site/`](./site/README.md) and deploys to
+[GitHub Pages](https://swstica.github.io/dotscope/) after Pages is enabled with
+GitHub Actions as its source. It uses static HTML, CSS, and JavaScript with no
+build step or external assets.
+
+### CLI
 
 ```bash
 npm install
