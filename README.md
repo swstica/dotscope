@@ -67,8 +67,8 @@ fixtures/**/.env.demo
 Variable patterns match the entire name and are case-sensitive. Use `*`, `?`, or character classes
 such as `[0-9]` for globs. Prefix a variable pattern with
 `ruleId:` to suppress only a specific rule (the ID is `findings[].id` in JSON
-output), or use `ruleId:*` to suppress that rule for all variables. A merged
-finding is suppressed only when every variable it lists
+output), or use `ruleId:*` to suppress that rule for all variables. A paired
+credential finding is suppressed only when every variable it lists
 matches, unless a file pattern matches.
 
 Unscoped patterns starting with `.` or containing `/` match file paths:
@@ -82,6 +82,16 @@ paths are resolved from the working directory. Use `--no-ignore` to audit
 without suppressions. Suppressed findings are excluded from the output details,
 `--fail-on` threshold and `--live` checks. The table shows their count, and
 JSON reports it as `summary.suppressedFindings`.
+
+### Duplicate secrets
+
+When an identical secret value occurs in several scanned files, dotscope
+applies suppressions first, then reports the remaining occurrences as one
+finding with the highest severity. The table lists all locations. In JSON,
+grouped findings have a `locations` array with each file, variable, and line;
+the top-level location and guidance describe a highest-severity occurrence.
+SARIF includes those locations in a single result. Matching uses an internal
+hash that is never included in the report.
 
 ### Pull request checks with GitHub Actions
 
