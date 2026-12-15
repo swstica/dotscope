@@ -2279,10 +2279,11 @@ function compareAliasSources(a, b) {
   return compareSeverity(a, b) || a.id.localeCompare(b.id) || compareLocations(a, b);
 }
 function locationRank(item, location) {
-  if (item.finding.publicExposure && item.secretVariables.includes(location.variable) && getPublicPrefix(location.variable)) {
-    return 0;
-  }
-  return location === item.secretLocation ? 1 : 2;
+  const publicExposure = item.finding.publicExposure && item.secretVariables.includes(location.variable) && getPublicPrefix(location.variable) !== void 0;
+  return {
+    publicExposure: Number(publicExposure),
+    secretBearing: Number(location === item.secretLocation)
+  };
 }
 function groupDuplicates(items) {
   const findings = [];
@@ -2315,7 +2316,7 @@ function groupDuplicates(items) {
     const locations = group.flatMap((item) => {
       const locations2 = item.relatedLocation ? [item.secretLocation, item.relatedLocation] : [item.secretLocation];
       return locations2.map((location) => ({ location, rank: locationRank(item, location) }));
-    }).sort((a, b) => a.rank - b.rank || compareLocations(a.location, b.location)).map(({ location }) => location);
+    }).sort((a, b) => b.rank.publicExposure - a.rank.publicExposure || b.rank.secretBearing - a.rank.secretBearing || compareLocations(a.location, b.location)).map(({ location }) => location);
     findings.push({ ...exposed, severity: strongest.finding.severity, baseSeverity, locations });
   }
   return findings;

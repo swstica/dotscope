@@ -85,6 +85,26 @@ describe("formatSarif", () => {
     }]);
   });
 
+  it("annotates the public AWS secret ahead of its public access key ID", () => {
+    const value = FAKE.awsSecretKey();
+    const report = scanFiles([
+      {
+        file: "a.env",
+        content: `VITE_AWS_ACCESS_KEY_ID=${FAKE.awsAccessKeyId()}\nVITE_AWS_SECRET_ACCESS_KEY=${value}`,
+      },
+      { file: "b.env", content: `AWS_SECRET_ACCESS_KEY=${value}` },
+    ]);
+
+    expect(JSON.parse(formatSarif(report)).runs[0].results).toMatchObject([{
+      ruleId: "aws-access-key-id",
+      locations: [
+        { physicalLocation: { artifactLocation: { uri: "a.env" }, region: { startLine: 2 } }, message: { text: "VITE_AWS_SECRET_ACCESS_KEY" } },
+        { physicalLocation: { artifactLocation: { uri: "a.env" }, region: { startLine: 1 } }, message: { text: "VITE_AWS_ACCESS_KEY_ID" } },
+        { physicalLocation: { artifactLocation: { uri: "b.env" }, region: { startLine: 1 } }, message: { text: "AWS_SECRET_ACCESS_KEY" } },
+      ],
+    }]);
+  });
+
   it.each([
     {
       ruleId: "upstash-redis-rest-token",

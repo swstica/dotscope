@@ -228,11 +228,14 @@ function compareAliasSources(a: Finding, b: Finding): number {
   return compareSeverity(a, b) || a.id.localeCompare(b.id) || compareLocations(a, b);
 }
 
-function locationRank(item: MergedFinding, location: FindingLocation): number {
-  if (item.finding.publicExposure && item.secretVariables.includes(location.variable) && getPublicPrefix(location.variable)) {
-    return 0;
-  }
-  return location === item.secretLocation ? 1 : 2;
+function locationRank(item: MergedFinding, location: FindingLocation) {
+  const publicExposure = item.finding.publicExposure &&
+    item.secretVariables.includes(location.variable) &&
+    getPublicPrefix(location.variable) !== undefined;
+  return {
+    publicExposure: Number(publicExposure),
+    secretBearing: Number(location === item.secretLocation),
+  };
 }
 
 function groupDuplicates(items: MergedFinding[]): Finding[] {
@@ -274,7 +277,11 @@ function groupDuplicates(items: MergedFinding[]): Finding[] {
     const locations = group.flatMap((item) => {
       const locations = item.relatedLocation ? [item.secretLocation, item.relatedLocation] : [item.secretLocation];
       return locations.map((location) => ({ location, rank: locationRank(item, location) }));
-    }).sort((a, b) => a.rank - b.rank || compareLocations(a.location, b.location))
+    }).sort((a, b) =>
+      b.rank.publicExposure - a.rank.publicExposure ||
+      b.rank.secretBearing - a.rank.secretBearing ||
+      compareLocations(a.location, b.location)
+    )
       .map(({ location }) => location);
     findings.push({ ...exposed, severity: strongest.finding.severity, baseSeverity, locations });
   }
