@@ -32,6 +32,25 @@ function run(args: string[] = [], cwd = dir) {
 }
 
 describe("CLI finding suppression", () => {
+  it("applies the same rule-scoped suppression to an alias regardless of file order", () => {
+    const value = FAKE.awsSecretKey();
+    writeFileSync(join(dir, ".env.aws"), `AWS_SECRET_ACCESS_KEY=${value}\n`);
+    writeFileSync(join(dir, ".env.generic"), `COPY_TOKEN=${value}\n`);
+    writeFileSync(join(dir, ".env.alias"), `DISPLAY_SETTING=${value}\n`);
+    writeFileSync(join(dir, ".dotscopeignore"), "aws-secret-access-key:DISPLAY_SETTING\n");
+
+    const files = [".env.aws", ".env.generic", ".env.alias"];
+    for (const order of [files, [...files].reverse()]) {
+      const { out } = run(["--json", ...order]);
+      const report: ScanReport = JSON.parse(out);
+      expect(report.summary.suppressedFindings).toBe(1);
+      expect(report.findings[0]?.locations).toEqual([
+        { file: ".env.aws", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+        { file: ".env.generic", variable: "COPY_TOKEN", line: 1 },
+      ]);
+    }
+  });
+
   it("groups only unsuppressed occurrences in table, JSON and SARIF", () => {
     writeFileSync(join(dir, ".env"), `SERVER_TOKEN=${fakeToken}\nVITE_SUPPRESSED=${fakeToken}\n`);
     writeFileSync(join(dir, ".env.local"), `# Synthetic fixture\nLOCAL_TOKEN=${fakeToken}\n`);

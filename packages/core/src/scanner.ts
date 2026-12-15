@@ -219,6 +219,10 @@ function compareSeverity(a: Finding, b: Finding): number {
   return SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
 }
 
+function compareAliasSources(a: Finding, b: Finding): number {
+  return compareSeverity(a, b) || a.id.localeCompare(b.id) || compareLocations(a, b);
+}
+
 function groupDuplicates(items: MergedFinding[]): Finding[] {
   const findings: Finding[] = [];
   const byValue = new Map<string, MergedFinding[]>();
@@ -332,9 +336,12 @@ export function scanFiles(
 
       const valueHash = inputs.length > 1 && finding.secretClass === "secret" ? hashValue(entry.value) : undefined;
       if (valueHash !== undefined) {
-        const existing = detectedByValue.get(valueHash);
-        if (existing) existing.set(input.file, finding);
-        else detectedByValue.set(valueHash, new Map([[input.file, finding]]));
+        const candidates = detectedByValue.get(valueHash) ?? new Map<string | undefined, Finding>();
+        const existing = candidates.get(input.file);
+        if (!existing || compareAliasSources(finding, existing) < 0) {
+          candidates.set(input.file, finding);
+        }
+        detectedByValue.set(valueHash, candidates);
       }
       tagged.push({
         finding,
@@ -354,7 +361,12 @@ export function scanFiles(
   for (const { valueHash, ...location } of unmatched) {
     const candidates = detectedByValue.get(valueHash);
     if (!candidates) continue;
-    const source = [...candidates.values()].find((finding) => finding.file !== location.file);
+    let source: Finding | undefined;
+    for (const candidate of candidates.values()) {
+      if (candidate.file !== location.file && (!source || compareAliasSources(candidate, source) < 0)) {
+        source = candidate;
+      }
+    }
     if (!source) continue;
     const finding = { ...source, ...location, variables: [location.variable] };
     paired.push({ finding, secretVariables: finding.variables, valueHash, locations: [location] });
