@@ -110,6 +110,17 @@ describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () 
     ].join("\n"));
     expect(report.findings).toEqual([]);
   });
+
+  it.each([
+    ["UPSTASH_REDIS_REST_TOKEN", "your_upstash_redis_rest_token"],
+    ["KV_REST_API_TOKEN", "my_vercel_kv_rest_api_token"],
+    ["KV_REST_API_READ_ONLY_TOKEN", "your_vercel_kv_read_only_token"],
+    ["QSTASH_TOKEN", "your_qstash_token_goes_here"],
+    ["UPSTASH_VECTOR_REST_TOKEN", "example_upstash_vector_rest_token"],
+    ["DODO_PAYMENTS_API_KEY", "your_dodo_payments_api_key"],
+  ])("ignores the placeholder value for %s", (key, value) => {
+    expect(scanEnv(`${key}=${value}`).findings).toEqual([]);
+  });
 });
 
 describe("top-10 provider rules — positive and negative fixtures", () => {

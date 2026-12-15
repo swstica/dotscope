@@ -1,3 +1,4 @@
+import { isPlaceholder } from "../analyzers/heuristic.js";
 import type { ProviderRule } from "../types.js";
 
 const LAST_VERIFIED = "2026-12-09";
@@ -749,6 +750,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     keyType: "Redis REST token",
     pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
     keyNamePattern: /(?:^|_)(?:UPSTASH_REDIS_(?:REST_)?|KV_REST_API_)(?:READ_?ONLY_)?TOKEN$/i,
+    validator: (value) => !isPlaceholder(value),
     severity: "high",
     confidence: "likely",
     secretClass: "secret",
@@ -772,8 +774,10 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     keyType: "QStash API token",
     pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
     validator: (value, key) =>
-      /^eyJVc2VySUQiOi[A-Za-z0-9+/]{66,242}={0,2}$/.test(value) ||
-      /(?:^|_)(?:UPSTASH_)?QSTASH_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i.test(key),
+      !isPlaceholder(value) && (
+        /^eyJVc2VySUQiOi[A-Za-z0-9+/]{66,242}={0,2}$/.test(value) ||
+        /(?:^|_)(?:UPSTASH_)?QSTASH_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i.test(key)
+      ),
     severity: "high",
     confidence: "likely",
     secretClass: "secret",
@@ -797,6 +801,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     keyType: "Vector REST token",
     pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
     keyNamePattern: /(?:^|_)UPSTASH_VECTOR_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i,
+    validator: (value) => !isPlaceholder(value),
     severity: "high",
     confidence: "likely",
     secretClass: "secret",
@@ -959,6 +964,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     keyType: "Unprefixed API key",
     pattern: /^(?!dodo_)[A-Za-z0-9_-]{16,128}$/,
     keyNamePattern: /(?:^|_)(?:DODO(?:_PAYMENTS)?|DODOPAYMENTS)_API_KEY$/i,
+    validator: (value) => !isPlaceholder(value),
     severity: "high",
     confidence: "likely",
     secretClass: "secret",
