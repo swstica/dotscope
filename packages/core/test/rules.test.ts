@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDER_RULES, scanEnv, scanFiles } from "../src/index.js";
-import { FAKE } from "./fixtures.js";
+import { FAKE, makeJwt } from "./fixtures.js";
 
 describe("provider rules metadata", () => {
   it("ensures every rule has documentation, verification date, and scope advice", () => {
@@ -169,14 +169,14 @@ describe("payment and developer provider rules", () => {
   });
 
   it("does not treat placeholders and public Sentry DSNs as secrets", () => {
+    const otherJwt = makeJwt({ aud: "example", exp: 2015360000 }).replace(/\.[^.]+$/, "." + "0".repeat(512));
     const report = scanEnv([
       "RAZORPAY_KEY_SECRET=yourrazorpaykeysecretabc",
       "PADDLE_API_KEY=pdl_live_apikey_short",
       "SENTRY_DSN=https://00000000000000000000000000000000@o0.ingest.sentry.io/1",
-      `LEMONSQUEEZY_API_KEY=${makeJwt({ aud: "example", exp: 2015360000 })}`,
+      `LEMONSQUEEZY_API_KEY=${otherJwt}`,
     ].join("\n"), ".env", { nowMs: Date.UTC(2033, 8, 1) });
-    expect(report.findings.map(({ id }) => id)).not.toContain("lemonsqueezy-api-key");
-    expect(report.findings.every(({ variable }) => variable === "LEMONSQUEEZY_API_KEY")).toBe(true);
+    expect(report.findings).toMatchObject([{ id: "generic-jwt", variable: "LEMONSQUEEZY_API_KEY" }]);
   });
 });
 
