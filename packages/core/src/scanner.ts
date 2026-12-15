@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { analyzeConnectionString } from "./analyzers/connectionString.js";
 import { analyzeHeuristic } from "./analyzers/heuristic.js";
 import { analyzeJwt, decodeJwt } from "./analyzers/jwt.js";
@@ -9,6 +10,7 @@ import {
   SEVERITY_RANK,
   type EnvEntry,
   type Finding,
+  type FindingLocation,
   type ParseWarning,
   type ProviderRule,
   type ScanFileInput,
@@ -106,6 +108,8 @@ function findingFromRule(
 interface TaggedFinding {
   finding: Finding;
   secretVariables?: string[];
+  valueHash?: string;
+  locations?: FindingLocation[];
   pairGroup?: "aws" | "twilio";
   pairRole?: "id" | "secret";
 }
@@ -113,6 +117,16 @@ interface TaggedFinding {
 interface MergedFinding {
   finding: Finding;
   secretVariables: string[];
+  valueHash?: string;
+  locations: FindingLocation[];
+}
+
+function getLocation({ file, variable, line }: Finding): FindingLocation {
+  return { file, variable, line };
+}
+
+function hashValue(value: string): string {
+  return createHash("sha256").update(value, "utf16le").digest("hex");
 }
 
 function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
@@ -178,6 +192,8 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
             notes,
           },
           secretVariables,
+          valueHash: secretItem.valueHash,
+          locations: [getLocation(idItem.finding), getLocation(secretItem.finding)],
         });
         continue;
       }
@@ -187,10 +203,54 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
     merged.push({
       finding: current.finding,
       secretVariables: current.secretVariables ?? current.finding.variables,
+      valueHash: current.valueHash,
+      locations: current.locations ?? [getLocation(current.finding)],
     });
   }
 
   return merged;
+}
+
+function compareLocations(a: FindingLocation, b: FindingLocation): number {
+  return (a.file ?? "").localeCompare(b.file ?? "") || a.line - b.line;
+}
+
+function compareSeverity(a: Finding, b: Finding): number {
+  return SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
+}
+
+function groupDuplicates(items: MergedFinding[]): Finding[] {
+  const findings: Finding[] = [];
+  const byValue = new Map<string, MergedFinding[]>();
+  for (const item of items) {
+    if (item.valueHash === undefined) {
+      findings.push(item.finding);
+      continue;
+    }
+    const group = byValue.get(item.valueHash);
+    if (group) group.push(item);
+    else byValue.set(item.valueHash, [item]);
+  }
+
+  for (const group of byValue.values()) {
+    if (new Set(group.map(({ finding }) => finding.file)).size === 1) {
+      findings.push(...group.map(({ finding }) => finding));
+      continue;
+    }
+    group.sort((a, b) =>
+      compareSeverity(a.finding, b.finding) ||
+      Number(b.finding.publicExposure) - Number(a.finding.publicExposure) ||
+      compareLocations(a.finding, b.finding)
+    );
+    const representative = group[0]!.finding;
+    const baseSeverity = group.reduce((highest, { finding }) =>
+      SEVERITY_RANK[finding.baseSeverity] > SEVERITY_RANK[highest] ? finding.baseSeverity : highest,
+      representative.baseSeverity
+    );
+    const locations = group.flatMap((item) => item.locations).sort(compareLocations);
+    findings.push({ ...representative, baseSeverity, locations });
+  }
+  return findings;
 }
 
 function buildSummary(
@@ -240,9 +300,11 @@ export function scanFiles(
 ): ScanReport {
   const nowMs = options.nowMs ?? Date.now();
   const scannedAt = options.scannedAt ?? new Date(nowMs).toISOString();
-  const allTagged: TaggedFinding[] = [];
+  const paired: MergedFinding[] = [];
   const allWarnings: ParseWarning[] = [];
   const fileNames: string[] = [];
+  const unmatched: (FindingLocation & { valueHash: string })[] = [];
+  const detectedByValue = new Map<string, Map<string | undefined, Finding>>();
   let totalEntries = 0;
 
   for (const input of inputs) {
@@ -253,56 +315,61 @@ export function scanFiles(
     totalEntries += entries.length;
     allWarnings.push(...warnings);
 
+    const tagged: TaggedFinding[] = [];
     for (const entry of entries) {
       const rule = matchProviderRule(entry);
-      if (rule) {
-        const restUrl = findUpstashRestUrl(rule, entry, entries);
-        allTagged.push({
-          finding: findingFromRule(rule, entry, nowMs, input.file, restUrl),
-          secretVariables: restUrl ? [entry.key] : undefined,
-          pairGroup: rule.pairGroup,
-          pairRole: rule.pairRole,
-        });
+      const restUrl = rule ? findUpstashRestUrl(rule, entry, entries) : undefined;
+      const finding = rule ? findingFromRule(rule, entry, nowMs, input.file, restUrl) :
+        analyzeJwt(entry, input.file, nowMs) ??
+        analyzeConnectionString(entry, input.file) ??
+        analyzeHeuristic(entry, input.file);
+      if (!finding) {
+        if (inputs.length > 1) {
+          unmatched.push({ file: input.file, variable: entry.key, line: entry.line, valueHash: hashValue(entry.value) });
+        }
         continue;
       }
 
-      const jwtFinding = analyzeJwt(entry, input.file, nowMs);
-      if (jwtFinding) {
-        allTagged.push({ finding: jwtFinding });
-        continue;
+      const valueHash = inputs.length > 1 && finding.secretClass === "secret" ? hashValue(entry.value) : undefined;
+      if (valueHash !== undefined) {
+        const existing = detectedByValue.get(valueHash);
+        if (existing) existing.set(input.file, finding);
+        else detectedByValue.set(valueHash, new Map([[input.file, finding]]));
       }
-
-      const connFinding = analyzeConnectionString(entry, input.file);
-      if (connFinding) {
-        allTagged.push({ finding: connFinding });
-        continue;
-      }
-
-      const heuristicFinding = analyzeHeuristic(entry, input.file);
-      if (heuristicFinding) {
-        allTagged.push({ finding: heuristicFinding });
-      }
+      tagged.push({
+        finding,
+        valueHash,
+        secretVariables: restUrl ? [entry.key] : undefined,
+        locations: restUrl ? [
+          { file: input.file, variable: restUrl.key, line: restUrl.line },
+          { file: input.file, variable: entry.key, line: entry.line },
+        ] : undefined,
+        pairGroup: rule?.pairGroup,
+        pairRole: rule?.pairRole,
+      });
     }
+    paired.push(...mergePairedFindings(tagged));
   }
 
-  const paired = mergePairedFindings(allTagged);
+  for (const { valueHash, ...location } of unmatched) {
+    const candidates = detectedByValue.get(valueHash);
+    if (!candidates) continue;
+    const source = [...candidates.values()].find((finding) => finding.file !== location.file);
+    if (!source) continue;
+    const finding = { ...source, ...location, variables: [location.variable] };
+    paired.push({ finding, secretVariables: finding.variables, valueHash, locations: [location] });
+  }
+
   let suppressedFindings = 0;
-  const findings = paired
-    .map(({ finding, secretVariables }) =>
-      applyPublicPrefixCheck(finding, secretVariables)
-    )
-    .filter((finding) => {
+  const unsuppressed = paired
+    .map((item) => ({ ...item, finding: applyPublicPrefixCheck(item.finding, item.secretVariables) }))
+    .filter(({ finding }) => {
       if (!options.ignore?.(finding)) return true;
       suppressedFindings++;
       return false;
-    })
-    .sort((a, b) => {
-      const sevDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
-      if (sevDiff !== 0) return sevDiff;
-      const fileDiff = (a.file ?? "").localeCompare(b.file ?? "");
-      if (fileDiff !== 0) return fileDiff;
-      return a.line - b.line;
     });
+  const findings = groupDuplicates(unsuppressed)
+    .sort((a, b) => compareSeverity(a, b) || compareLocations(a, b));
 
   return {
     version: CORE_VERSION,

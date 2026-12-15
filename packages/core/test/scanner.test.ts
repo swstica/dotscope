@@ -1,0 +1,79 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { scanFiles } from "../src/scanner.js";
+import { FAKE } from "./fixtures.js";
+
+describe("cross-file duplicate findings", () => {
+  it.each(["VITE_", "NEXT_PUBLIC_"])("groups all exact matches and keeps the %s exposure", (prefix) => {
+    const token = FAKE.githubClassicPat();
+    const other = token.replace("0", "1");
+    const report = scanFiles([
+      { file: ".env.production", content: `${prefix}TOKEN="${token}"` },
+      { file: ".env", content: `GITHUB_TOKEN=${token}\nOTHER_TOKEN=${other}\nCOPY_TOKEN=${token}` },
+    ]);
+
+    expect(report.summary).toMatchObject({
+      totalFindings: 2, publicExposures: 1, highestSeverity: "critical",
+    });
+    expect(report.findings[0]).toMatchObject({
+      file: ".env.production",
+      variable: `${prefix}TOKEN`,
+      severity: "critical",
+      baseSeverity: "high",
+      publicExposure: true,
+      locations: [
+        { file: ".env", variable: "GITHUB_TOKEN", line: 1 },
+        { file: ".env", variable: "COPY_TOKEN", line: 3 },
+        { file: ".env.production", variable: `${prefix}TOKEN`, line: 1 },
+      ],
+    });
+    expect(report.findings[1]?.redactedValue).toBe(report.findings[0]?.redactedValue);
+    expect(report.findings[1]).not.toHaveProperty("locations");
+    const output = JSON.stringify(report);
+    expect(output).not.toContain(token);
+    expect(output).not.toContain(other);
+    expect(output).not.toContain(createHash("sha256").update(token, "utf16le").digest("hex"));
+  });
+
+  it("finds a cross-file public alias that would not be detected on its own", () => {
+    const value = FAKE.awsSecretKey();
+    const report = scanFiles([
+      { file: ".env", content: `AWS_SECRET_ACCESS_KEY=${value}` },
+      { file: ".env.local", content: `VITE_SETTING=${value}` },
+    ]);
+    expect(report.findings).toHaveLength(1);
+    expect(report.findings[0]).toMatchObject({
+      id: "aws-secret-access-key",
+      severity: "critical",
+      locations: [
+        { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+        { file: ".env.local", variable: "VITE_SETTING", line: 1 },
+      ],
+    });
+  });
+
+  it("keeps paired credential locations and groups by the secret half", () => {
+    const value = FAKE.awsSecretKey();
+    const report = scanFiles([
+      { file: ".env", content: `AWS_SECRET_ACCESS_KEY=${value}\nAWS_ACCESS_KEY_ID=${FAKE.awsAccessKeyId()}` },
+      { file: ".env.local", content: `AWS_SECRET_ACCESS_KEY=${value}` },
+    ]);
+    expect(report.findings).toHaveLength(1);
+    expect(report.findings[0]?.locations).toEqual([
+      { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+      { file: ".env", variable: "AWS_ACCESS_KEY_ID", line: 2 },
+      { file: ".env.local", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+    ]);
+  });
+
+  it("leaves same-file duplicates and publishable values as separate findings", () => {
+    const secret = FAKE.githubClassicPat();
+    const publishable = FAKE.stripePublishableLive();
+    const report = scanFiles([
+      { file: ".env", content: `TOKEN=${secret}\nCOPY=${secret}\nPUBLIC=${publishable}` },
+      { file: ".env.local", content: `PUBLIC=${publishable}` },
+    ]);
+    expect(report.findings).toHaveLength(4);
+    expect(report.findings.every((finding) => finding.locations === undefined)).toBe(true);
+  });
+});

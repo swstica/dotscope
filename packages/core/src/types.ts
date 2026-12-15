@@ -87,12 +87,16 @@ export interface ConnectionStringMetadata {
   isSuperuser: boolean;
 }
 
-export interface Finding {
-  id: string;
-  variable: string;
-  variables: string[];
+export interface FindingLocation {
   file?: string;
+  variable: string;
   line: number;
+}
+
+export interface Finding extends FindingLocation {
+  id: string;
+  variables: string[];
+  locations?: FindingLocation[];
   redactedValue: string;
   provider: string;
   keyType: string;
