@@ -71,6 +71,23 @@ describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () 
     expect(scanEnv(url).findings).toEqual([]);
   });
 
+  it.each([
+    ["KV_REST_API_TOKEN", "KV_REST_API_URL"],
+    ["KV_REST_API_READ_ONLY_TOKEN", "KV_REST_API_URL"],
+    ["UPSTASH_REDIS_REST_READ_ONLY_TOKEN", "UPSTASH_REDIS_REST_URL"],
+  ])("detects %s with or without the matching REST URL %s", (token, url) => {
+    const entry = `${token}=${FAKE.upstashRedisToken()}`;
+    const finding = {
+      id: "upstash-redis-rest-token",
+      severity: "high",
+      smallestSafeScope: expect.stringContaining("Use a Read Only token"),
+    };
+    expect(scanEnv(entry).findings).toMatchObject([{ ...finding, variables: [token] }]);
+    expect(scanEnv(`${url}=https://fixture-redis.upstash.io\n${entry}`).findings).toMatchObject([
+      { ...finding, variables: [url, token], line: 2 },
+    ]);
+  });
+
   it("escalates a public Upstash token even when paired", () => {
     const report = scanEnv([
       "NEXT_PUBLIC_UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io",

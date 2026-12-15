@@ -748,7 +748,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     provider: "Upstash",
     keyType: "Redis REST token",
     pattern: /^[A-Za-z0-9+/_-]{24,256}={0,2}$/,
-    keyNamePattern: /(?:^|_)UPSTASH_REDIS_(?:REST_)?(?:READ_?ONLY_)?TOKEN$/i,
+    keyNamePattern: /(?:^|_)(?:UPSTASH_REDIS_(?:REST_)?|KV_REST_API_)(?:READ_?ONLY_)?TOKEN$/i,
     severity: "high",
     confidence: "likely",
     secretClass: "secret",
@@ -756,7 +756,7 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     impact:
       "Can read data from the associated Redis database. A Standard token can also modify or delete data and run administrative commands.",
     smallestSafeScope:
-      "Use a Read Only token for read-only workloads, or issue a Redis ACL REST token limited to the commands and key patterns your service actually uses.",
+      "Use a Read Only token for read-only workloads; confirm its access in the Upstash Console rather than relying on the variable name. For narrower access or writes, issue a Redis ACL REST token limited to the commands and keys your service needs.",
     fixSteps: [
       "Check the Redis database's REST token type in the Upstash Console.",
       "Deploy a scoped replacement and rotate the exposed credential.",
