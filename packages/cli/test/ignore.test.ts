@@ -32,6 +32,22 @@ function run(args: string[] = [], cwd = dir) {
 }
 
 describe("CLI finding suppression", () => {
+  it.each([".env.local", "aws-secret-access-key:PAYMENT_SETTING"])("does not activate a local alias when the only external copy is ignored by %s", (pattern) => {
+    const value = FAKE.awsSecretKey();
+    writeFileSync(join(dir, ".env"), `AWS_SECRET_ACCESS_KEY=${value}\nVITE_PAYMENT=${value}\n`);
+    writeFileSync(join(dir, ".env.local"), `PAYMENT_SETTING=${value}\n`);
+    writeFileSync(join(dir, ".dotscopeignore"), pattern + "\n");
+
+    const { code, out } = run(["--json", "--fail-on", "critical"]);
+    expect(code).toBe(0);
+    const report: ScanReport = JSON.parse(out);
+    expect(report.summary).toMatchObject({
+      suppressedFindings: 1, totalFindings: 1, highestSeverity: "high", publicExposures: 0,
+    });
+    expect(report.findings[0]?.variable).toBe("AWS_SECRET_ACCESS_KEY");
+    expect(report.findings[0]).not.toHaveProperty("locations");
+  });
+
   it("applies the same rule-scoped suppression to an alias regardless of file order", () => {
     const value = FAKE.awsSecretKey();
     writeFileSync(join(dir, ".env.aws"), `AWS_SECRET_ACCESS_KEY=${value}\n`);

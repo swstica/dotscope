@@ -359,14 +359,17 @@ export function scanFiles(
     paired.push(...mergePairedFindings(tagged));
   }
 
-  const crossFileAliases = new Set<string>();
-  for (const { valueHash, file } of unmatched) {
-    const candidates = detectedByValue.get(valueHash);
-    if (candidates?.size === 1 && !candidates.has(file)) {
-      crossFileAliases.add(valueHash);
-    }
+  let suppressedFindings = 0;
+  const unsuppressed: MergedFinding[] = [];
+  function retain(item: MergedFinding) {
+    const finding = applyPublicPrefixCheck(item.finding, item.secretVariables);
+    if (options.ignore?.(finding)) suppressedFindings++;
+    else unsuppressed.push({ ...item, finding });
   }
 
+  for (const item of paired) retain(item);
+
+  const localAliases: (MergedFinding & { valueHash: string })[] = [];
   for (const { valueHash, ...location } of unmatched) {
     const candidates = detectedByValue.get(valueHash);
     if (!candidates) continue;
@@ -376,22 +379,27 @@ export function scanFiles(
         source = candidate;
       }
     }
-    if (!source && crossFileAliases.has(valueHash)) {
-      source = candidates.get(location.file);
-    }
+    const localSource = candidates.get(location.file);
+    source ??= localSource;
     if (!source) continue;
     const finding = { ...source, ...location, variables: [location.variable] };
-    paired.push({ finding, secretVariables: finding.variables, valueHash, locations: [location] });
+    const item = { finding, secretVariables: finding.variables, valueHash, locations: [location] };
+    if (localSource) localAliases.push(item);
+    else retain(item);
   }
 
-  let suppressedFindings = 0;
-  const unsuppressed = paired
-    .map((item) => ({ ...item, finding: applyPublicPrefixCheck(item.finding, item.secretVariables) }))
-    .filter(({ finding }) => {
-      if (!options.ignore?.(finding)) return true;
-      suppressedFindings++;
-      return false;
-    });
+  const retainedFilesByValue = new Map<string, Set<string | undefined>>();
+  for (const { valueHash, finding } of unsuppressed) {
+    if (valueHash === undefined) continue;
+    const files = retainedFilesByValue.get(valueHash) ?? new Set();
+    files.add(finding.file);
+    retainedFilesByValue.set(valueHash, files);
+  }
+  for (const item of localAliases) {
+    const files = retainedFilesByValue.get(item.valueHash);
+    if (files && (files.size > 1 || !files.has(item.finding.file))) retain(item);
+  }
+
   const findings = groupDuplicates(unsuppressed)
     .sort((a, b) => compareSeverity(a, b) || compareLocations(a, b));
 
