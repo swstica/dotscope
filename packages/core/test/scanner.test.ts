@@ -15,13 +15,15 @@ describe("cross-file duplicate findings", () => {
         },
         { file: ".env.local", content: `${alias}=${value}` },
       ]);
+      const aliasLocation = { file: ".env.local", variable: alias, line: 1 };
       expect(report.findings).toMatchObject([{
         id: "upstash-redis-rest-token", severity, publicExposure: severity === "critical",
         locations: [
+          ...(severity === "critical" ? [aliasLocation] : []),
           { file: ".env", variable: "UPSTASH_REDIS_REST_TOKEN", line: 2 },
-          { file: ".env", variable: "UPSTASH_REDIS_REST_URL", line: 1 },
           { file: ".env", variable: "CACHE_TOKEN", line: 3 },
-          { file: ".env.local", variable: alias, line: 1 },
+          ...(severity === "high" ? [aliasLocation] : []),
+          { file: ".env", variable: "UPSTASH_REDIS_REST_URL", line: 1 },
         ],
       }]);
       expect(JSON.stringify(report)).not.toContain(value);
@@ -46,9 +48,9 @@ describe("cross-file duplicate findings", () => {
       baseSeverity: "high",
       publicExposure: true,
       locations: [
+        { file: ".env.production", variable: `${prefix}TOKEN`, line: 1 },
         { file: ".env", variable: "GITHUB_TOKEN", line: 1 },
         { file: ".env", variable: "COPY_TOKEN", line: 3 },
-        { file: ".env.production", variable: `${prefix}TOKEN`, line: 1 },
       ],
     });
     expect(report.findings[1]?.redactedValue).toBe(report.findings[0]?.redactedValue);
@@ -70,8 +72,8 @@ describe("cross-file duplicate findings", () => {
       id: "aws-secret-access-key",
       severity: "critical",
       locations: [
-        { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
         { file: ".env.local", variable: "VITE_SETTING", line: 1 },
+        { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
       ],
     });
   });
@@ -88,8 +90,8 @@ describe("cross-file duplicate findings", () => {
         severity: "critical",
         publicExposure: true,
         locations: [
-          { file: "a.env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
           { file: "a.env", variable: "VITE_PAYMENT", line: 2 },
+          { file: "a.env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
           { file: "b.env", variable, line: 1 },
         ],
       });
@@ -121,8 +123,8 @@ describe("cross-file duplicate findings", () => {
     expect(report.findings).toHaveLength(1);
     expect(report.findings[0]?.locations).toEqual([
       { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
-      { file: ".env", variable: "AWS_ACCESS_KEY_ID", line: 2 },
       { file: ".env.local", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+      { file: ".env", variable: "AWS_ACCESS_KEY_ID", line: 2 },
     ]);
   });
 

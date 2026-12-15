@@ -66,6 +66,25 @@ describe("formatSarif", () => {
     }]);
   });
 
+  it("annotates a public alias ahead of a private paired credential", () => {
+    const value = FAKE.upstashRedisToken();
+    const report = scanFiles([
+      { file: "z.env", content: `UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io\nUPSTASH_REDIS_REST_TOKEN=${value}` },
+      { file: "a.env", content: `PRIVATE_SETTING=${value}\nVITE_PAYMENT=${value}\nNEXT_PUBLIC_PAYMENT=${value}` },
+    ]);
+
+    expect(JSON.parse(formatSarif(report)).runs[0].results).toMatchObject([{
+      ruleId: "upstash-redis-rest-token",
+      locations: [
+        { physicalLocation: { artifactLocation: { uri: "a.env" }, region: { startLine: 2 } }, message: { text: "VITE_PAYMENT" } },
+        { physicalLocation: { artifactLocation: { uri: "a.env" }, region: { startLine: 3 } }, message: { text: "NEXT_PUBLIC_PAYMENT" } },
+        { physicalLocation: { artifactLocation: { uri: "a.env" }, region: { startLine: 1 } }, message: { text: "PRIVATE_SETTING" } },
+        { physicalLocation: { artifactLocation: { uri: "z.env" }, region: { startLine: 2 } }, message: { text: "UPSTASH_REDIS_REST_TOKEN" } },
+        { physicalLocation: { artifactLocation: { uri: "z.env" }, region: { startLine: 1 } }, message: { text: "UPSTASH_REDIS_REST_URL" } },
+      ],
+    }]);
+  });
+
   it.each([
     {
       ruleId: "upstash-redis-rest-token",
@@ -89,9 +108,9 @@ describe("formatSarif", () => {
       ruleId,
       locations: [
         { physicalLocation: { artifactLocation: { uri: ".env" }, region: { startLine: 2 } }, message: { text: variable } },
+        { physicalLocation: { artifactLocation: { uri: ".env.local" }, region: { startLine: 2 } } },
         { physicalLocation: { artifactLocation: { uri: ".env" }, region: { startLine: 1 } } },
         { physicalLocation: { artifactLocation: { uri: ".env.local" }, region: { startLine: 1 } } },
-        { physicalLocation: { artifactLocation: { uri: ".env.local" }, region: { startLine: 2 } } },
       ],
     }]);
   });

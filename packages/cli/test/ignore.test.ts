@@ -47,8 +47,8 @@ describe("CLI finding suppression", () => {
         suppressedFindings: 1, totalFindings: 1, highestSeverity: "critical", publicExposures: 1,
       });
       expect(report.findings[0]?.locations).toEqual([
-        { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
         { file: ".env", variable: "VITE_PAYMENT", line: 2 },
+        { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
         { file: ".env.local", variable: "PAYMENT_SETTING", line: 2 },
       ]);
     }
