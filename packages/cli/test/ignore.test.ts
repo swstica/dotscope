@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +32,52 @@ function run(args: string[] = [], cwd = dir) {
 }
 
 describe("CLI finding suppression", () => {
+  it("groups only unsuppressed occurrences in table, JSON and SARIF", () => {
+    writeFileSync(join(dir, ".env"), `SERVER_TOKEN=${fakeToken}\nVITE_SUPPRESSED=${fakeToken}\n`);
+    writeFileSync(join(dir, ".env.local"), `# Synthetic fixture\nLOCAL_TOKEN=${fakeToken}\n`);
+    writeFileSync(join(dir, ".env.production"), `NEXT_PUBLIC_SUPPRESSED=${fakeToken}\n`);
+    writeFileSync(join(dir, ".dotscopeignore"), "github-classic-pat:VITE_SUPPRESSED\n.env.production\n");
+
+    const table = run(["--no-color", "--fail-on", "critical"]);
+    const json = run(["--format", "json", "--fail-on", "critical"]);
+    const sarif = run(["--format", "sarif", "--fail-on", "critical"]);
+    const digest = createHash("sha256").update(fakeToken, "utf16le").digest("hex");
+    for (const { code, out, err } of [table, json, sarif]) {
+      expect(code).toBe(0);
+      expect(err).toBe("");
+      for (const omitted of [fakeToken, digest, "VITE_SUPPRESSED", "NEXT_PUBLIC_SUPPRESSED"]) {
+        expect(out).not.toContain(omitted);
+      }
+    }
+    expect(table.out).toContain("Suppressed findings: 2");
+    expect(table.out).toContain(".env:1  SERVER_TOKEN");
+    expect(table.out).toContain(".env.local:2  LOCAL_TOKEN");
+    const report: ScanReport = JSON.parse(json.out);
+    expect(report.summary).toMatchObject({
+      totalFindings: 1, suppressedFindings: 2, highestSeverity: "high",
+    });
+    expect(report.findings[0]?.locations).toEqual([
+      { file: ".env", variable: "SERVER_TOKEN", line: 1 },
+      { file: ".env.local", variable: "LOCAL_TOKEN", line: 2 },
+    ]);
+    const sarifReport = JSON.parse(sarif.out);
+    expect(sarifReport.version).toBe("2.1.0");
+    expect(sarifReport.runs[0].results).toMatchObject([{
+      ruleId: "github-classic-pat",
+      locations: [
+        { physicalLocation: { artifactLocation: { uri: ".env" }, region: { startLine: 1 } }, message: { text: "SERVER_TOKEN" } },
+        { physicalLocation: { artifactLocation: { uri: ".env.local" }, region: { startLine: 2 } }, message: { text: "LOCAL_TOKEN" } },
+      ],
+    }]);
+
+    const unfiltered = run(["--json", "--no-ignore", "--fail-on", "critical"]);
+    expect(unfiltered.code).toBe(1);
+    expect(JSON.parse(unfiltered.out)).toMatchObject({
+      summary: { totalFindings: 1, suppressedFindings: 0, highestSeverity: "critical" },
+    });
+    expect(JSON.parse(unfiltered.out).findings[0].locations).toHaveLength(4);
+  });
+
   it("discovers the default file, reports suppressions in both formats and excludes them from the exit code", () => {
     writeFileSync(join(dir, ".env"), `DEMO_TOKEN=${fakeToken}\n`);
     writeFileSync(join(dir, ".dotscopeignore"), "# Intentional fixture\n\ngithub-classic-pat:DEMO_*\n");

@@ -52,10 +52,15 @@ export function formatSarif(
           ? "Credential exposed through a public environment variable. Value omitted."
           : `Detected ${finding.id}. Value omitted.`,
       },
-      locations: uri ? [{
+      locations: finding.locations ? finding.locations.flatMap(({ file, line, variable }) =>
+        file === undefined ? [] : [{
+          physicalLocation: physicalLocation(artifactUri(file), line),
+          message: { text: variable },
+        }]
+      ) : uri ? [{
         physicalLocation: physicalLocation(uri, pair?.tokenLine ?? finding.line),
       }] : undefined,
-      relatedLocations: uri && pair ? [{
+      relatedLocations: !finding.locations && uri && pair ? [{
         id: 1,
         physicalLocation: physicalLocation(uri, pair.sidLine),
         message: { text: "Paired Twilio Account SID." },
