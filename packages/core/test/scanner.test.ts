@@ -4,6 +4,30 @@ import { scanFiles } from "../src/scanner.js";
 import { FAKE } from "./fixtures.js";
 
 describe("cross-file duplicate findings", () => {
+  it.each([["PAYMENT_SETTING", "high"], ["NEXT_PUBLIC_PAYMENT", "critical"]])(
+    "groups an Upstash REST pair and %s without treating the URL as a public secret",
+    (alias, severity) => {
+      const value = FAKE.upstashRedisToken();
+      const report = scanFiles([
+        {
+          file: ".env",
+          content: `NEXT_PUBLIC_UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io\nUPSTASH_REDIS_REST_TOKEN=${value}\nCACHE_TOKEN=${value}`,
+        },
+        { file: ".env.local", content: `${alias}=${value}` },
+      ]);
+      expect(report.findings).toMatchObject([{
+        id: "upstash-redis-rest-token", severity, publicExposure: severity === "critical",
+        locations: [
+          { file: ".env", variable: "NEXT_PUBLIC_UPSTASH_REDIS_REST_URL", line: 1 },
+          { file: ".env", variable: "UPSTASH_REDIS_REST_TOKEN", line: 2 },
+          { file: ".env", variable: "CACHE_TOKEN", line: 3 },
+          { file: ".env.local", variable: alias, line: 1 },
+        ],
+      }]);
+      expect(JSON.stringify(report)).not.toContain(value);
+    }
+  );
+
   it.each(["VITE_", "NEXT_PUBLIC_"])("groups all exact matches and keeps the %s exposure", (prefix) => {
     const token = FAKE.githubClassicPat();
     const other = token.replace("0", "1");

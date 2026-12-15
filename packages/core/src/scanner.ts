@@ -110,6 +110,7 @@ interface TaggedFinding {
   secretVariables?: string[];
   valueHash?: string;
   locations?: FindingLocation[];
+  aliasSource?: Finding;
   pairGroup?: "aws" | "twilio";
   pairRole?: "id" | "secret";
 }
@@ -119,6 +120,8 @@ interface MergedFinding {
   secretVariables: string[];
   valueHash?: string;
   locations: FindingLocation[];
+  aliasSource?: Finding;
+  inferred?: true;
 }
 
 function getLocation({ file, variable, line }: Finding): FindingLocation {
@@ -194,6 +197,7 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
           secretVariables,
           valueHash: secretItem.valueHash,
           locations: [getLocation(idItem.finding), getLocation(secretItem.finding)],
+          aliasSource: secretItem.finding,
         });
         continue;
       }
@@ -205,6 +209,7 @@ function mergePairedFindings(items: TaggedFinding[]): MergedFinding[] {
       secretVariables: current.secretVariables ?? current.finding.variables,
       valueHash: current.valueHash,
       locations: current.locations ?? [getLocation(current.finding)],
+      aliasSource: current.aliasSource,
     });
   }
 
@@ -238,7 +243,9 @@ function groupDuplicates(items: MergedFinding[]): Finding[] {
 
   for (const group of byValue.values()) {
     if (new Set(group.map(({ finding }) => finding.file)).size === 1) {
-      findings.push(...group.map(({ finding }) => finding));
+      for (const { finding, inferred } of group) {
+        if (!inferred) findings.push(finding);
+      }
       continue;
     }
     group.sort((a, b) =>
@@ -313,7 +320,6 @@ export function scanFiles(
   const allWarnings: ParseWarning[] = [];
   const fileNames: string[] = [];
   const unmatched: (FindingLocation & { valueHash: string })[] = [];
-  const detectedByValue = new Map<string, Map<string | undefined, Finding>>();
   let totalEntries = 0;
 
   for (const input of inputs) {
@@ -340,14 +346,6 @@ export function scanFiles(
       }
 
       const valueHash = inputs.length > 1 && finding.secretClass === "secret" ? hashValue(entry.value) : undefined;
-      if (valueHash !== undefined) {
-        const candidates = detectedByValue.get(valueHash) ?? new Map<string | undefined, Finding>();
-        const existing = candidates.get(input.file);
-        if (!existing || compareAliasSources(finding, existing) < 0) {
-          candidates.set(input.file, finding);
-        }
-        detectedByValue.set(valueHash, candidates);
-      }
       tagged.push({
         finding,
         valueHash,
@@ -356,6 +354,9 @@ export function scanFiles(
           { file: input.file, variable: restUrl.key, line: restUrl.line },
           { file: input.file, variable: entry.key, line: entry.line },
         ] : undefined,
+        aliasSource: valueHash !== undefined && restUrl && rule
+          ? findingFromRule(rule, entry, nowMs, input.file)
+          : undefined,
         pairGroup: rule?.pairGroup,
         pairRole: rule?.pairRole,
       });
@@ -365,43 +366,29 @@ export function scanFiles(
 
   let suppressedFindings = 0;
   const unsuppressed: MergedFinding[] = [];
-  function retain(item: MergedFinding) {
+  function retain(item: MergedFinding): boolean {
     const finding = applyPublicPrefixCheck(item.finding, item.secretVariables);
-    if (options.ignore?.(finding)) suppressedFindings++;
-    else unsuppressed.push({ ...item, finding });
+    if (options.ignore?.(finding)) {
+      suppressedFindings++;
+      return false;
+    }
+    unsuppressed.push({ ...item, finding });
+    return true;
   }
 
-  for (const item of paired) retain(item);
+  const retainedSources = new Map<string, Finding>();
+  for (const item of paired) {
+    if (!retain(item) || item.valueHash === undefined) continue;
+    const source = item.aliasSource ?? item.finding;
+    const existing = retainedSources.get(item.valueHash);
+    if (!existing || compareAliasSources(source, existing) < 0) retainedSources.set(item.valueHash, source);
+  }
 
-  const localAliases: (MergedFinding & { valueHash: string })[] = [];
   for (const { valueHash, ...location } of unmatched) {
-    const candidates = detectedByValue.get(valueHash);
-    if (!candidates) continue;
-    let source: Finding | undefined;
-    for (const candidate of candidates.values()) {
-      if (candidate.file !== location.file && (!source || compareAliasSources(candidate, source) < 0)) {
-        source = candidate;
-      }
-    }
-    const localSource = candidates.get(location.file);
-    source ??= localSource;
+    const source = retainedSources.get(valueHash);
     if (!source) continue;
     const finding = { ...source, ...location, variables: [location.variable] };
-    const item = { finding, secretVariables: finding.variables, valueHash, locations: [location] };
-    if (localSource) localAliases.push(item);
-    else retain(item);
-  }
-
-  const retainedFilesByValue = new Map<string, Set<string | undefined>>();
-  for (const { valueHash, finding } of unsuppressed) {
-    if (valueHash === undefined) continue;
-    const files = retainedFilesByValue.get(valueHash) ?? new Set();
-    files.add(finding.file);
-    retainedFilesByValue.set(valueHash, files);
-  }
-  for (const item of localAliases) {
-    const files = retainedFilesByValue.get(item.valueHash);
-    if (files && (files.size > 1 || !files.has(item.finding.file))) retain(item);
+    retain({ finding, secretVariables: finding.variables, valueHash, locations: [location], inferred: true });
   }
 
   const findings = groupDuplicates(unsuppressed)

@@ -32,6 +32,28 @@ function run(args: string[] = [], cwd = dir) {
 }
 
 describe("CLI finding suppression", () => {
+  it("uses surviving aliases in a file whose directly detected copy is suppressed", () => {
+    const value = FAKE.awsSecretKey();
+    writeFileSync(join(dir, ".env"), `AWS_SECRET_ACCESS_KEY=${value}\nVITE_PAYMENT=${value}\n`);
+    writeFileSync(join(dir, ".env.local"), `AWS_SECRET_IGNORED=${value}\nPAYMENT_SETTING=${value}\n`);
+    writeFileSync(join(dir, ".dotscopeignore"), "aws-secret-access-key:AWS_SECRET_IGNORED\n");
+
+    const files = [".env", ".env.local"];
+    for (const order of [files, [...files].reverse()]) {
+      const { code, out } = run(["--json", "--fail-on", "critical", ...order]);
+      expect(code).toBe(1);
+      const report: ScanReport = JSON.parse(out);
+      expect(report.summary).toMatchObject({
+        suppressedFindings: 1, totalFindings: 1, highestSeverity: "critical", publicExposures: 1,
+      });
+      expect(report.findings[0]?.locations).toEqual([
+        { file: ".env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+        { file: ".env", variable: "VITE_PAYMENT", line: 2 },
+        { file: ".env.local", variable: "PAYMENT_SETTING", line: 2 },
+      ]);
+    }
+  });
+
   it.each([".env.local", "aws-secret-access-key:PAYMENT_SETTING"])("does not activate a local alias when the only external copy is ignored by %s", (pattern) => {
     const value = FAKE.awsSecretKey();
     writeFileSync(join(dir, ".env"), `AWS_SECRET_ACCESS_KEY=${value}\nVITE_PAYMENT=${value}\n`);
