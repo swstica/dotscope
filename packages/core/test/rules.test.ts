@@ -118,6 +118,68 @@ describe("Resend, Upstash, X, and Google authorization keys", () => {
   });
 });
 
+describe("payment and developer provider rules", () => {
+  it.each([
+    ["RAZORPAY_KEY_ID", FAKE.razorpayKeyId(), "razorpay-key-id", "info", "rzp_live_…0000"],
+    ["RAZORPAY_KEY_SECRET", FAKE.razorpayKeySecret(), "razorpay-key-secret", "high", "0000…abcd"],
+    ["PAYPAL_ACCESS_TOKEN", FAKE.paypalAccessToken(), "paypal-access-token", "high", "A21AA…abcd"],
+    ["BILLING_API_KEY", FAKE.paddleApiKey("live"), "paddle-live-api-key", "high", "pdl_live_apikey_…_abc"],
+    ["BILLING_API_KEY", FAKE.paddleApiKey("sdbx"), "paddle-sandbox-api-key", "low", "pdl_sdbx_apikey_…_abc"],
+    ["NEXT_PUBLIC_PADDLE_CLIENT_TOKEN", FAKE.paddleClientToken(), "paddle-client-token", "info", "live…abcd"],
+    ["LEMON_SQUEEZY_API_KEY", FAKE.lemonSqueezyApiKey(), "lemonsqueezy-api-key", "high", "eyJ…abcd"],
+    ["CLERK_SECRET_KEY", FAKE.clerkSecretKey(), "clerk-secret-key", "high", "sk_live_…abcd"],
+    ["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", FAKE.clerkPublishableKey(), "clerk-publishable-key", "info",
+      `pk_test_…${FAKE.clerkPublishableKey().slice(-4)}`],
+    ["GLOBAL_KEY", FAKE.cloudflareToken("cfk"), "cloudflare-global-api-key", "critical", "cfk_…abcd"],
+    ["USER_TOKEN", FAKE.cloudflareToken("cfut"), "cloudflare-api-token", "high", "cfut_…abcd"],
+    ["ACCOUNT_TOKEN", FAKE.cloudflareToken("cfat"), "cloudflare-api-token", "high", "cfat_…abcd"],
+    ["AUTH_TOKEN", FAKE.sentryPersonalToken(), "sentry-personal-token", "high", "sntryu_…abcd"],
+    ["AUTH_TOKEN", FAKE.sentryOrgToken("sntrys"), "sentry-org-token", "high", "sntrys_…abcd"],
+    ["AUTH_TOKEN", FAKE.sentryOrgToken("sntrym"), "sentry-org-token", "high", "sntrym_…abcd"],
+    ["POSTHOG_PERSONAL_API_KEY", FAKE.posthogPersonalKey(), "posthog-personal-api-key", "high", "phx_…abcd"],
+    ["NEXT_PUBLIC_POSTHOG_KEY", FAKE.posthogProjectToken(), "posthog-project-token", "info", "phc_…abcd"],
+    ["LINEAR_KEY", FAKE.linearApiKey(), "linear-api-key", "high", "lin_api_…abcd"],
+    ["LINEAR_TOKEN", FAKE.linearOAuthToken(), "linear-oauth-token", "high", "lin_oauth_…abcd"],
+  ])("detects %s without revealing its value", (key, value, id, severity, fingerprint) => {
+    const report = scanEnv(`${key}=${value}`, ".env");
+    expect(report.findings).toMatchObject([{
+      id,
+      severity,
+      redactedValue: fingerprint,
+      secretClass: severity === "info" ? "publishable" : "secret",
+      publicExposure: false,
+    }]);
+    expect(JSON.stringify(report)).not.toContain(value);
+  });
+
+  it("disambiguates Clerk keys from Stripe and Paddle tokens from ordinary config", () => {
+    const report = scanEnv([
+      `STRIPE_SECRET_KEY=${FAKE.clerkSecretKey()}`,
+      `NEXT_PUBLIC_STRIPE_KEY=${FAKE.stripePublishableLive()}`,
+      `BUILD_LABEL=${FAKE.paddleClientToken()}`,
+      `AUTH_TOKEN=${FAKE.lemonSqueezyApiKey()}`,
+    ].join("\n"));
+    const ids = report.findings.map(({ id }) => id);
+    expect(ids).toContain("stripe-live-secret");
+    expect(ids).toContain("stripe-publishable");
+    expect(ids).not.toContain("clerk-secret-key");
+    expect(ids).not.toContain("clerk-publishable-key");
+    expect(ids).not.toContain("paddle-client-token");
+    expect(ids).not.toContain("lemonsqueezy-api-key");
+  });
+
+  it("does not treat placeholders and public Sentry DSNs as secrets", () => {
+    const report = scanEnv([
+      "RAZORPAY_KEY_SECRET=yourrazorpaykeysecretabc",
+      "PADDLE_API_KEY=pdl_live_apikey_short",
+      "SENTRY_DSN=https://00000000000000000000000000000000@o0.ingest.sentry.io/1",
+      `LEMONSQUEEZY_API_KEY=${makeJwt({ aud: "example", exp: 2015360000 })}`,
+    ].join("\n"), ".env", { nowMs: Date.UTC(2033, 8, 1) });
+    expect(report.findings.map(({ id }) => id)).not.toContain("lemonsqueezy-api-key");
+    expect(report.findings.every(({ variable }) => variable === "LEMONSQUEEZY_API_KEY")).toBe(true);
+  });
+});
+
 describe("top-10 provider rules — positive and negative fixtures", () => {
   const positiveCases: Array<{
     name: string;

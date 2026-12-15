@@ -235,6 +235,15 @@ describe("dotscope CLI", () => {
       ["X_BEARER_TOKEN", FAKE.xBearerToken(), "x-bearer-token", `${"A".repeat(22)}…abcd`],
       ["TWITTER_API_KEY", FAKE.xApiKey(), "x-api-key", "0000…abcd"],
       ["GEMINI_API_KEY", FAKE.googleAuthorizationKey(), "google-authorization-key", "AQ.…AbCd"],
+      ["RAZORPAY_KEY_SECRET", FAKE.razorpayKeySecret(), "razorpay-key-secret", "0000…abcd"],
+      ["PAYPAL_ACCESS_TOKEN", FAKE.paypalAccessToken(), "paypal-access-token", "A21AA…abcd"],
+      ["PADDLE_API_KEY", FAKE.paddleApiKey("live"), "paddle-live-api-key", "pdl_live_apikey_…_abc"],
+      ["LEMONSQUEEZY_API_KEY", FAKE.lemonSqueezyApiKey(), "lemonsqueezy-api-key", "eyJ…abcd"],
+      ["CLERK_SECRET_KEY", FAKE.clerkSecretKey(), "clerk-secret-key", "sk_live_…abcd"],
+      ["CLOUDFLARE_API_TOKEN", FAKE.cloudflareToken("cfut"), "cloudflare-api-token", "cfut_…abcd"],
+      ["SENTRY_AUTH_TOKEN", FAKE.sentryOrgToken("sntrys"), "sentry-org-token", "sntrys_…abcd"],
+      ["POSTHOG_PERSONAL_API_KEY", FAKE.posthogPersonalKey(), "posthog-personal-api-key", "phx_…abcd"],
+      ["LINEAR_API_KEY", FAKE.linearApiKey(), "linear-api-key", "lin_api_…abcd"],
     ] as const;
     writeFileSync(join(dir, ".env"), [
       "UPSTASH_REDIS_REST_URL=https://fixture-redis.upstash.io",

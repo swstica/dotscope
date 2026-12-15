@@ -87,6 +87,28 @@ export const FAKE = {
   xApiKeySecret: () => "0".repeat(46) + "abcd",
   xAccessToken: () => "0".repeat(10) + "-" + "1".repeat(36) + "abcd",
   googleAuthorizationKey: () => ["AQ", "0".repeat(46) + "AbCd"].join("."),
+  razorpayKeyId: () => ["rzp", "live", "0".repeat(14)].join("_"),
+  razorpayKeySecret: () => "0".repeat(20) + "abcd",
+  paypalAccessToken: () => "A21" + "AA" + "0".repeat(80) + "abcd",
+  paddleApiKey: (mode: "live" | "sdbx") =>
+    ["pdl", mode, "apikey", "0".repeat(26), "1".repeat(22), "abc"].join("_"),
+  paddleClientToken: () => ["live", "0".repeat(23) + "abcd"].join("_"),
+  lemonSqueezyApiKey: () => [
+    base64Url({ typ: "JWT", alg: "RS256" }),
+    base64Url({ aud: "synthetic-app-id", exp: 2015360000 }),
+    "0".repeat(508) + "abcd",
+  ].join("."),
+  clerkSecretKey: () => ["sk", "live", "0".repeat(36) + "abcd"].join("_"),
+  clerkPublishableKey: () => ["pk", "test", Buffer.from("synthetic.clerk.accounts.dev$").toString("base64")].join("_"),
+  cloudflareToken: (kind: "cfk" | "cfut" | "cfat") =>
+    [kind, "0".repeat(40) + "abcd"].join("_"),
+  sentryPersonalToken: () => ["sntryu", "0".repeat(60) + "abcd"].join("_"),
+  sentryOrgToken: (kind: "sntrys" | "sntrym") =>
+    [kind, Buffer.from('{"org":"synthetic"}').toString("base64"), "0".repeat(39) + "abcd"].join("_"),
+  posthogPersonalKey: () => ["phx", "2".repeat(44) + "abcd"].join("_"),
+  posthogProjectToken: () => ["phc", "2".repeat(40) + "abcd"].join("_"),
+  linearApiKey: () => ["lin", "api", "0".repeat(36) + "abcd"].join("_"),
+  linearOAuthToken: () => ["lin", "oauth", "0".repeat(36) + "abcd"].join("_"),
 
   pemPrivateKey: () =>
     [
