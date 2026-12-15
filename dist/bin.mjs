@@ -2166,13 +2166,18 @@ function findUpstashRestUrl(rule, token, entries) {
   const url = candidates.length === 1 ? candidates[0] : void 0;
   return url && urlPattern.test(url.value.trim()) ? url : void 0;
 }
-function findingFromRule(rule, entry, file, restUrl) {
+function findingFromRule(rule, entry, nowMs, file, restUrl) {
   const notes = [];
   if (!rule.scopeReadableOffline) {
     notes.push("Exact scopes cannot be read offline; verify permissions in the provider dashboard.");
   }
   if (restUrl) {
     notes.push(`Paired with Upstash REST URL on line ${restUrl.line}.`);
+  }
+  const expired = rule.id === "lemonsqueezy-api-key" && decodeJwt(entry.value, nowMs)?.isExpired;
+  const severity = expired ? "low" : rule.severity;
+  if (expired) {
+    notes.push("JWT appears expired based on its exp claim.");
   }
   return {
     id: rule.id,
@@ -2183,12 +2188,12 @@ function findingFromRule(rule, entry, file, restUrl) {
     redactedValue: redactSecret(entry.value),
     provider: rule.provider,
     keyType: rule.keyType,
-    severity: rule.severity,
-    baseSeverity: rule.severity,
+    severity,
+    baseSeverity: severity,
     confidence: rule.confidence,
     secretClass: rule.secretClass,
     publicExposure: false,
-    impact: rule.impact,
+    impact: expired ? "The JWT expiration has passed; this key should no longer authorize requests." : rule.impact,
     smallestSafeScope: rule.smallestSafeScope,
     fixSteps: [...rule.fixSteps],
     createKeyUrl: rule.createKeyUrl,
@@ -2297,7 +2302,7 @@ function scanFiles(inputs, options = {}) {
       if (rule) {
         const restUrl = findUpstashRestUrl(rule, entry, entries);
         allTagged.push({
-          finding: findingFromRule(rule, entry, input.file, restUrl),
+          finding: findingFromRule(rule, entry, nowMs, input.file, restUrl),
           secretVariables: restUrl ? [entry.key] : void 0,
           pairGroup: rule.pairGroup,
           pairRole: rule.pairRole
