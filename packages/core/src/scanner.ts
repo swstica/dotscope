@@ -359,6 +359,14 @@ export function scanFiles(
     paired.push(...mergePairedFindings(tagged));
   }
 
+  const crossFileAliases = new Set<string>();
+  for (const { valueHash, file } of unmatched) {
+    const candidates = detectedByValue.get(valueHash);
+    if (candidates?.size === 1 && !candidates.has(file)) {
+      crossFileAliases.add(valueHash);
+    }
+  }
+
   for (const { valueHash, ...location } of unmatched) {
     const candidates = detectedByValue.get(valueHash);
     if (!candidates) continue;
@@ -367,6 +375,9 @@ export function scanFiles(
       if (candidate.file !== location.file && (!source || compareAliasSources(candidate, source) < 0)) {
         source = candidate;
       }
+    }
+    if (!source && crossFileAliases.has(valueHash)) {
+      source = candidates.get(location.file);
     }
     if (!source) continue;
     const finding = { ...source, ...location, variables: [location.variable] };

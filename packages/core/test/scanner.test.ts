@@ -52,6 +52,42 @@ describe("cross-file duplicate findings", () => {
     });
   });
 
+  it.each(["PAYMENT_TOKEN", "PAYMENT_SETTING"])("includes a public alias beside the original detection when %s occurs in another file", (variable) => {
+    const value = FAKE.awsSecretKey();
+    const original = { file: "a.env", content: `AWS_SECRET_ACCESS_KEY=${value}\nVITE_PAYMENT=${value}` };
+    const duplicate = { file: "b.env", content: `${variable}=${value}` };
+
+    for (const files of [[original, duplicate], [duplicate, original]]) {
+      const { findings } = scanFiles(files);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({
+        severity: "critical",
+        publicExposure: true,
+        locations: [
+          { file: "a.env", variable: "AWS_SECRET_ACCESS_KEY", line: 1 },
+          { file: "a.env", variable: "VITE_PAYMENT", line: 2 },
+          { file: "b.env", variable, line: 1 },
+        ],
+      });
+    }
+  });
+
+  it("does not group a public alias with a directly detected value confined to one file", () => {
+    const value = FAKE.awsSecretKey();
+    const original = { file: "a.env", content: `AWS_SECRET_ACCESS_KEY=${value}\nVITE_PAYMENT=${value}` };
+    const unrelated = { file: "b.env", content: "SETTING=demo" };
+    for (const files of [[original], [original, unrelated]]) {
+      const { findings } = scanFiles(files);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({
+        variable: "AWS_SECRET_ACCESS_KEY",
+        severity: "high",
+        publicExposure: false,
+      });
+      expect(findings[0]).not.toHaveProperty("locations");
+    }
+  });
+
   it("keeps paired credential locations and groups by the secret half", () => {
     const value = FAKE.awsSecretKey();
     const report = scanFiles([
