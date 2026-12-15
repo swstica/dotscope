@@ -86,8 +86,6 @@ export const FAKE = {
   xApiKey: () => "0".repeat(21) + "abcd",
   xApiKeySecret: () => "0".repeat(46) + "abcd",
   xAccessToken: () => "0".repeat(10) + "-" + "1".repeat(36) + "abcd",
-  dodoApiKey: (mode: "live" | "test") => ["dodo", mode, "0".repeat(20) + "abcd"].join("_"),
-  dodoLegacyApiKey: () => "1".repeat(28) + "abcd",
   googleAuthorizationKey: () => ["AQ", "0".repeat(46) + "AbCd"].join("."),
 
   pemPrivateKey: () =>

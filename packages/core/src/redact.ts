@@ -9,8 +9,6 @@ const KNOWN_PREFIXES = [
   "sb_secret_",
   "sb_publishable_",
   "sk-proj-",
-  "dodo_live_",
-  "dodo_test_",
   "sk_live_",
   "sk_test_",
   "rk_live_",

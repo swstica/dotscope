@@ -16,7 +16,7 @@ describe("provider rules metadata", () => {
   });
 });
 
-describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () => {
+describe("Resend, Upstash, X, and Google authorization keys", () => {
   it.each([
     ["MAIL_KEY", FAKE.resendApiKey(), "resend-api-key", "Resend", "high", "re_…5678", "Sending access"],
     ["UPSTASH_REDIS_REST_TOKEN", FAKE.upstashRedisToken(), "upstash-redis-rest-token", "Upstash", "high", "AX00…abc=", "Redis ACL"],
@@ -27,9 +27,6 @@ describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () 
     ["TWITTER_API_KEY", FAKE.xApiKey(), "x-api-key", "X / Twitter", "low", "0000…abcd", "Read only"],
     ["X_API_KEY_SECRET", FAKE.xApiKeySecret(), "x-api-key-secret", "X / Twitter", "high", "0000…abcd", "OAuth 2.0 with PKCE"],
     ["TWITTER_ACCESS_TOKEN", FAKE.xAccessToken(), "x-user-access-token", "X / Twitter", "high", "0000…abcd", "tweet.read"],
-    ["PAYMENT_KEY", FAKE.dodoApiKey("live"), "dodo-api-key", "Dodo Payments", "high", "dodo_live_…abcd", "unused resources to None"],
-    ["PAYMENT_KEY", FAKE.dodoApiKey("test"), "dodo-test-api-key", "Dodo Payments", "low", "dodo_test_…abcd", "test and live keys separate"],
-    ["DODO_PAYMENTS_API_KEY", FAKE.dodoLegacyApiKey(), "dodo-legacy-api-key", "Dodo Payments", "high", "1111…abcd", "mode-specific key"],
     ["GOOGLE_API_KEY", FAKE.googleAuthorizationKey(), "google-authorization-key", "Google / Firebase", "high", "AQ.…AbCd", "dedicated service account"],
   ])("detects %s with an appropriate fingerprint and scoped advice", (key, value, id, provider, severity, fingerprint, scope) => {
     const report = scanEnv(`${key}=${value}`, ".env");
@@ -102,7 +99,6 @@ describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () 
     const report = scanEnv([
       "LABEL=AQ.average_response_time",
       "DISPLAY=re_33333333_short",
-      "DODO_PAYMENTS_API_KEY=dodo_test_short",
       "QSTASH_TOKEN=your_token_here",
       `APP_ID=${FAKE.xApiKey()}`,
       `REDIS_TOKEN=${FAKE.upstashRedisToken()}`,
@@ -117,7 +113,6 @@ describe("Resend, Upstash, X, Dodo Payments, and Google authorization keys", () 
     ["KV_REST_API_READ_ONLY_TOKEN", "your_vercel_kv_read_only_token"],
     ["QSTASH_TOKEN", "your_qstash_token_goes_here"],
     ["UPSTASH_VECTOR_REST_TOKEN", "example_upstash_vector_rest_token"],
-    ["DODO_PAYMENTS_API_KEY", "your_dodo_payments_api_key"],
   ])("ignores the placeholder value for %s", (key, value) => {
     expect(scanEnv(`${key}=${value}`).findings).toEqual([]);
   });

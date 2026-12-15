@@ -234,7 +234,6 @@ describe("dotscope CLI", () => {
       ["UPSTASH_VECTOR_REST_TOKEN", FAKE.upstashVectorToken(), "upstash-vector-rest-token", "AAEF…xyz="],
       ["X_BEARER_TOKEN", FAKE.xBearerToken(), "x-bearer-token", `${"A".repeat(22)}…abcd`],
       ["TWITTER_API_KEY", FAKE.xApiKey(), "x-api-key", "0000…abcd"],
-      ["DODO_PAYMENTS_API_KEY", FAKE.dodoApiKey("live"), "dodo-api-key", "dodo_live_…abcd"],
       ["GEMINI_API_KEY", FAKE.googleAuthorizationKey(), "google-authorization-key", "AQ.…AbCd"],
     ] as const;
     writeFileSync(join(dir, ".env"), [

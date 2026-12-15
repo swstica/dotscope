@@ -183,7 +183,6 @@ AWS checks require one unambiguous access key ID and secret pair in the same fil
 | **Resend** | `re_…` API keys (High); use Sending access restricted to one verified domain |
 | **Upstash** | Redis REST, QStash, and Vector REST tokens (High); pairs with matching REST URL variables in the same file when present; use read-only credentials where possible |
 | **X / Twitter** | App-only bearer tokens (Medium); API keys (Low), API key secrets and user access tokens (High) identified by X/Twitter variable names |
-| **Dodo Payments** | `dodo_live_…` keys (High), `dodo_test_…` keys (Low), and likely unprefixed keys in Dodo API key variables (High); limit access per resource |
 | **JWTs** | Offline base64 decoding of `role`, `scope`, `iss`, `aud`, `exp` (flags admin/wildcard/no-expiry tokens) |
 | **Connection Strings** | `postgres://`, `mysql://`, `mongodb+srv://`, `redis://`, `amqp://`, `mssql://` (flags embedded passwords & superusers like `postgres`/`root`/`admin`) |
 | **Public Prefixes** | `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, `NUXT_PUBLIC_`, `GATSBY_`, `ASTRO_PUBLIC_`, `SVELTE_APP_` |
