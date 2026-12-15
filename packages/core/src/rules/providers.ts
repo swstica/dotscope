@@ -1,4 +1,5 @@
 import { isPlaceholder } from "../analyzers/heuristic.js";
+import { decodeJwt } from "../analyzers/jwt.js";
 import type { ProviderRule } from "../types.js";
 
 const LAST_VERIFIED = "2026-12-09";
@@ -910,6 +911,169 @@ export const PROVIDER_RULES: readonly ProviderRule[] = [
     createKeyUrl: "https://console.x.com/",
     revokeKeyUrl: "https://console.x.com/",
     docUrl: "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
+    lastVerified: LAST_VERIFIED,
+  },
+
+
+  // 14. Payments
+  {
+    id: "razorpay-key-id",
+    provider: "Razorpay",
+    keyType: "Checkout key ID (rzp_live_ / rzp_test_)",
+    pattern: /^rzp_(?:live|test)_[A-Za-z0-9]{14}$/,
+    severity: "info",
+    confidence: "certain",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Identifies the merchant for Checkout. The key ID alone does not authenticate Razorpay API requests.",
+    smallestSafeScope:
+      "Expose only the key ID in Checkout and keep the matching secret on the server.",
+    fixSteps: [
+      "Confirm the frontend uses the key ID, not the key secret.",
+    ],
+    createKeyUrl: "https://dashboard.razorpay.com/",
+    revokeKeyUrl: "https://dashboard.razorpay.com/",
+    docUrl: "https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "razorpay-key-secret",
+    provider: "Razorpay",
+    keyType: "API key secret",
+    pattern: /^[A-Za-z0-9]{24}$/,
+    keyNamePattern: /(?:^|_)RAZORPAY_(?:(?:API_|API_KEY_|KEY_)?)SECRET$/i,
+    validator: (value) => !isPlaceholder(value),
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "With the matching key ID, can call payment APIs available to the account, including captures and refunds in live mode.",
+    smallestSafeScope:
+      "Use test keys outside production. Keep live credentials in a dedicated backend that exposes only the payment operations the integration needs.",
+    fixSteps: [
+      "Check the paired key ID to identify the mode.",
+      "Generate a new key pair, deploy it to the backend, and deactivate the old pair.",
+    ],
+    createKeyUrl: "https://dashboard.razorpay.com/",
+    revokeKeyUrl: "https://dashboard.razorpay.com/",
+    docUrl: "https://razorpay.com/docs/api/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paypal-access-token",
+    provider: "PayPal",
+    keyType: "REST OAuth access token (A21AA)",
+    pattern: /^A21AA[A-Za-z0-9_-]{80,}$/,
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "A bearer can call PayPal REST APIs until expiration. Depending on the app's grants, it may access order data, capture payments, or issue refunds.",
+    smallestSafeScope:
+      "Use a dedicated REST app with only required features, keep sandbox and live apps separate, and obtain short-lived access tokens on demand.",
+    fixSteps: [
+      "Review the REST app's enabled features and recent API usage.",
+      "If the client secret was also exposed, rotate it and issue fresh access tokens.",
+    ],
+    createKeyUrl: "https://developer.paypal.com/dashboard/applications",
+    revokeKeyUrl: "https://developer.paypal.com/dashboard/applications",
+    docUrl: "https://developer.paypal.com/api/rest/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paddle-live-api-key",
+    provider: "Paddle",
+    keyType: "Live API key (pdl_live_apikey_)",
+    pattern: /^pdl_live_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}$/,
+    severity: "high",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access live billing data or modify transactions and subscriptions according to the key's permissions.",
+    smallestSafeScope:
+      "Grant only the API permissions this backend calls, set an expiration, and use a separate key for each integration.",
+    fixSteps: [
+      "Create a replacement in the matching environment with only required permissions.",
+      "Deploy it on the server and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://vendors.paddle.com/",
+    revokeKeyUrl: "https://vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/api-reference/about/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paddle-sandbox-api-key",
+    provider: "Paddle",
+    keyType: "Sandbox API key (pdl_sdbx_apikey_)",
+    pattern: /^pdl_sdbx_apikey_[a-z0-9]{26}_[A-Za-z0-9]{22}_[A-Za-z0-9]{3}$/,
+    severity: "low",
+    confidence: "certain",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access or modify sandbox billing data according to its permissions; it does not authorize live payments.",
+    smallestSafeScope:
+      "Grant only the API permissions this backend calls, set an expiration, and use a separate key for each integration.",
+    fixSteps: [
+      "Create a replacement in the matching environment with only required permissions.",
+      "Deploy it on the server and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://sandbox-vendors.paddle.com/",
+    revokeKeyUrl: "https://sandbox-vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/api-reference/about/authentication/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "paddle-client-token",
+    provider: "Paddle",
+    keyType: "Paddle.js client-side token",
+    pattern: /^(?:live|test)_[a-z0-9]{27}$/,
+    keyNamePattern: /(?:^|_)PADDLE_CLIENT_(?:SIDE_)?TOKEN$/i,
+    severity: "info",
+    confidence: "likely",
+    secretClass: "publishable",
+    scopeReadableOffline: true,
+    impact:
+      "Designed for Paddle.js checkout and price previews. It does not grant server-side API access.",
+    smallestSafeScope:
+      "Use only the client-side token in Paddle.js and keep API keys on the backend.",
+    fixSteps: [
+      "Check that the client token is for the intended live or sandbox environment.",
+    ],
+    createKeyUrl: "https://vendors.paddle.com/",
+    revokeKeyUrl: "https://vendors.paddle.com/",
+    docUrl: "https://developer.paddle.com/paddle-js/about/client-side-tokens/",
+    lastVerified: LAST_VERIFIED,
+  },
+  {
+    id: "lemonsqueezy-api-key",
+    provider: "Lemon Squeezy",
+    keyType: "API key (RS256 JWT)",
+    pattern: /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{100,}$/,
+    keyNamePattern: /(?:^|_)LEMON_?SQUEEZY_API_KEY$/i,
+    validator: (value) => {
+      const jwt = decodeJwt(value);
+      return jwt?.alg === "RS256" && typeof jwt.aud === "string" && jwt.exp !== undefined;
+    },
+    severity: "high",
+    confidence: "likely",
+    secretClass: "secret",
+    scopeReadableOffline: false,
+    impact:
+      "Can access store or customer data and invoke billing operations available to the issuing account and mode.",
+    smallestSafeScope:
+      "Use a dedicated key per backend integration and test-mode keys outside production. Limit callers to the specific operations exposed by your backend.",
+    fixSteps: [
+      "Check the key's mode in the Lemon Squeezy dashboard.",
+      "Issue a replacement in that mode and revoke the exposed key.",
+    ],
+    createKeyUrl: "https://app.lemonsqueezy.com/settings/api",
+    revokeKeyUrl: "https://app.lemonsqueezy.com/settings/api",
+    docUrl: "https://docs.lemonsqueezy.com/api/getting-started/requests",
     lastVerified: LAST_VERIFIED,
   },
 
