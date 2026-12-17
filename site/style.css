@@ -110,10 +110,8 @@ figcaption { color: var(--muted); font: 11px/1.6 var(--mono); margin-top: 17px; 
 .feature code { color: var(--text); font-size: 13px; }
 .site-footer { border-top: 1px solid var(--line); padding: 54px 0 24px; }
 .footer-main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 64px; align-items: center; padding-bottom: 48px; }
-.footer-intro .eyebrow { font-size: 12px; margin-bottom: 20px; }
-.footer-intro h2 { font-size: clamp(32px, 3.6vw, 48px); font-weight: 500; line-height: 1.12; letter-spacing: -.045em; margin: 0; }
-.footer-intro h2 > span { color: var(--accent); }
-.footer-note { font-size: 15px; line-height: 1.8; color: var(--muted); margin: 19px 0 0; }
+.footer-intro .eyebrow { font-size: 12px; margin-bottom: 12px; }
+.footer-note { font-size: 15px; line-height: 1.8; color: var(--muted); margin: 0; }
 .footer-cta { margin-top: 17px; }
 .footer-art { min-width: 0; }
 .footer-art svg { display: block; width: 100%; height: auto; margin: 8px 0; }
@@ -124,6 +122,13 @@ figcaption { color: var(--muted); font: 11px/1.6 var(--mono); margin-top: 17px; 
 .scope-guide { stroke: var(--line); stroke-dasharray: 3 7; }
 .scope-crosshair { stroke: var(--accent); stroke-width: 1.5; }
 .scoped-key { fill: var(--accent); }
+@keyframes scope-scan {
+  0%, 100% { transform: translateX(0); }
+  45%, 55% { transform: translateX(-120px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .footer-art.is-scanning .scope-lens { animation: scope-scan 4.8s ease-in-out; }
+}
 .footer-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; border-top: 1px solid var(--line); padding-top: 22px; }
 .footer-brand { font-size: 24px; font-weight: 700; letter-spacing: -1.2px; }
 .footer-tagline { font-size: 13px; color: var(--muted); margin: 0; }
@@ -170,7 +175,6 @@ figcaption { color: var(--muted); font: 11px/1.6 var(--mono); margin-top: 17px; 
   .feature h3 { font-size: 16px; }
   .site-footer { padding: 38px 0 24px; }
   .footer-main { grid-template-columns: 1fr; gap: 32px; padding-bottom: 32px; }
-  .footer-intro h2 { font-size: 36px; }
   .footer-art { width: 100%; max-width: 460px; justify-self: end; }
   .footer-bottom { gap: 12px 20px; }
   .footer-links { flex-basis: 100%; margin-left: 0; }
