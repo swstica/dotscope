@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Make your next commit safer. dotscope checks local .env files offline, flags exposed secrets, and recommends the smallest safe scope.">
+    <meta name="description" content="Safer access for your code and agents. dotscope checks local .env files for risky secrets and recommends smaller permissions. Offline by default.">
     <meta name="theme-color" content="#ffffff">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="dotscope — Make your next commit safer">
-    <meta property="og:description" content="An offline .env secret impact checker. No uploads. No telemetry. Just smaller, safer scopes.">
-    <title>dotscope — Make your next commit safer</title>
+    <meta property="og:title" content="dotscope — Safer access for your code and agents">
+    <meta property="og:description" content="Find risky secrets and reduce the access they grant to code, automation, and agents. Local first. Offline by default.">
+    <title>dotscope — Safer access for your code and agents</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./style.css">
     <script src="./script.js" defer></script>
@@ -26,19 +26,12 @@
       </header>
 
       <main id="main">
-        <section class="manifesto" aria-labelledby="hero-title">
-          <div>
-            <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> The .env impact checker</p>
-            <h1 id="hero-title">Local first.<br><span>Least privilege.</span></h1>
-          </div>
-          <div class="manifesto-note"><span class="note-mark" aria-hidden="true">↙</span><p>Keep secrets local.<br>Keep access limited.<br>Ship with less risk.</p><span class="edition">OPEN SOURCE / OFFLINE BY DEFAULT</span></div>
-        </section>
-
         <section class="hero" aria-labelledby="product-title">
           <div class="hero-copy">
-            <p class="eyebrow section-kicker">01 / SAFER SECRETS. SMALLER SCOPES.</p>
-            <h2 id="product-title">Make your next<br>commit <span>safer.</span></h2>
-            <p class="hero-description">Catch exposed secrets before they ship. dotscope scans your local <code>.env</code> files, explains the risk, and shows you how to reduce access. Right in your terminal.</p>
+            <p class="eyebrow section-kicker">THE .ENV IMPACT CHECKER</p>
+            <h1 id="product-title">Safer access for<br>your code and agents.</h1>
+            <p class="hero-description">Find risky secrets in your <code>.env</code> files, understand the access they grant, and get recommendations for smaller, safer permissions. For your code, automation, and agents—not just your next commit.</p>
+            <p class="trust-note"><span class="status-dot" aria-hidden="true"></span>Local first. Offline by default.</p>
             <div class="install" aria-label="Run dotscope">
               <span class="prompt" aria-hidden="true">$</span>
               <code id="install-command" tabindex="0">npx dotscope</code>
@@ -88,7 +81,7 @@
         </section>
 
         <section class="features" aria-labelledby="features-title">
-          <div class="section-heading"><p class="eyebrow section-kicker">02 / LESS FRICTION. MORE CLARITY.</p><h2 id="features-title">Small command.<br><span>Useful answers.</span></h2><p class="section-description">No dashboard to babysit.<br>Just your terminal, and a safer next step.</p></div>
+          <div class="section-heading"><p class="eyebrow section-kicker">LESS FRICTION. MORE CLARITY.</p><h2 id="features-title">Small command.<br><span>Useful answers.</span></h2><p class="section-description">No dashboard to babysit.<br>Just your terminal, and a safer next step.</p></div>
           <div class="feature-grid">
             <a class="feature" href="https://github.com/swstica/dotscope#suppress-expected-findings"><span class="feature-number">01 / FILTER</span><h3>.dotscopeignore <span aria-hidden="true">↗</span></h3><p>Keep expected findings out of the way. Match variables, rules, or file paths.</p></a>
             <a class="feature" href="https://github.com/swstica/dotscope#live-scope-checks"><span class="feature-number">02 / VERIFY</span><h3>Opt-in live checks <span aria-hidden="true">↗</span></h3><p>Add <code>--live</code> for read-only provider checks. Nothing goes online by default.</p></a>
