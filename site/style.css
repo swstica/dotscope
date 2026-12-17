@@ -48,6 +48,7 @@ nav > a { padding: 12px 0; }
 .install { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; padding: 7px 7px 7px 18px; border: 1px solid var(--line); background: var(--surface); max-width: 396px; min-height: 56px; }
 .prompt { color: var(--accent); }
 .install > code { font-size: 16px; }
+#install-command { scroll-margin-block-start: 3rem; }
 .install > button { margin-left: auto; border: 0; background: var(--accent); color: var(--surface); cursor: pointer; padding: 13px 16px; font-size: 13px; min-height: 40px; }
 .install > button:hover { background: var(--accent-dark); }
 .install > button > span { margin-left: 13px; }
