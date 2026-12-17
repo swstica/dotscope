@@ -2432,6 +2432,367 @@ function shouldFail(report, failOn) {
   return report.findings.some((f) => SEVERITY_RANK[f.severity] >= threshold);
 }
 
+// packages/cli/dist/live-aws.js
+import { createHash as createHash2, createHmac } from "node:crypto";
+
+// packages/cli/dist/live-request.js
+import { setTimeout as delay } from "node:timers/promises";
+var TARGETS = {
+  GitHub: { method: "GET", url: "https://api.github.com/user" },
+  AWS: Object.freeze({
+    method: "POST",
+    url: "https://sts.amazonaws.com/",
+    body: "Action=GetCallerIdentity&Version=2011-06-15"
+  }),
+  Stripe: { method: "GET", url: "https://api.stripe.com/v1/account" },
+  Slack: { method: "POST", url: "https://slack.com/api/auth.test" },
+  OpenAI: { method: "GET", url: "https://api.openai.com/v1/models" }
+};
+var AWS_IDENTITY_TARGET = TARGETS.AWS;
+function unverified(message) {
+  return { verified: false, message, scopeAvailability: "unknown" };
+}
+function createLiveRequest(announce) {
+  let nextRequestAt = 0;
+  return async (provider, headers, inspect) => {
+    const target = TARGETS[provider];
+    const remaining = nextRequestAt - performance.now();
+    if (remaining > 0)
+      await delay(Math.ceil(remaining));
+    nextRequestAt = performance.now() + 250;
+    announce(`dotscope: live ${provider} ${target.method} ${target.url}${provider === "AWS" ? " (sts:GetCallerIdentity)" : ""}
+`);
+    const signal = AbortSignal.timeout(5e3);
+    let response;
+    try {
+      response = await fetch(target.url, {
+        method: target.method,
+        body: "body" in target ? target.body : void 0,
+        headers,
+        redirect: "manual",
+        signal
+      });
+      if (response.status === 401 || response.status === 403) {
+        return unverified(`Authentication or permission refused (HTTP ${response.status}).`);
+      }
+      if (response.status >= 300 && response.status < 400) {
+        return unverified("Redirect refused.");
+      }
+      if (response.status === 429)
+        return unverified("Rate limited (HTTP 429).");
+      if (!response.ok)
+        return unverified(`Provider returned HTTP ${response.status}.`);
+      return await inspect(response);
+    } catch {
+      return unverified(signal.aborted ? "Request timed out." : "Request or response could not be processed.");
+    } finally {
+      if (response?.body && !response.body.locked && !response.bodyUsed) {
+        void response.body.cancel().catch(() => {
+        });
+      }
+    }
+  };
+}
+
+// packages/cli/dist/live-aws.js
+var STS_REGION = "us-east-1";
+var STS_SERVICE = "sts";
+function sha256(text) {
+  return createHash2("sha256").update(text).digest("hex");
+}
+function hmac(key, text) {
+  return createHmac("sha256", key).update(text).digest();
+}
+function signIdentityRequest(accessKey, secretKey, sessionToken, now) {
+  const endpoint = new URL(AWS_IDENTITY_TARGET.url);
+  const timestamp = now.toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const date = timestamp.slice(0, 8);
+  const headers = {
+    "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+    host: endpoint.host,
+    "x-amz-date": timestamp
+  };
+  if (sessionToken)
+    headers["x-amz-security-token"] = sessionToken;
+  const names = Object.keys(headers).sort();
+  const signedHeaders = names.join(";");
+  const canonicalHeaders = names.map((name) => `${name}:${headers[name]}
+`).join("");
+  const canonicalRequest = [
+    AWS_IDENTITY_TARGET.method,
+    endpoint.pathname,
+    "",
+    canonicalHeaders,
+    signedHeaders,
+    sha256(AWS_IDENTITY_TARGET.body)
+  ].join("\n");
+  const scope = `${date}/${STS_REGION}/${STS_SERVICE}/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", timestamp, scope, sha256(canonicalRequest)].join("\n");
+  const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretKey}`, date), STS_REGION), STS_SERVICE), "aws4_request");
+  const signature = hmac(signingKey, stringToSign).toString("hex");
+  headers.authorization = `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return headers;
+}
+function checkAws(request, accessKey, secretKey, sessionToken, safe) {
+  if (sessionToken && !/^[A-Za-z0-9/+=]+$/.test(sessionToken)) {
+    return unverified("AWS session token format not recognized.");
+  }
+  return request("AWS", signIdentityRequest(accessKey, secretKey, sessionToken, /* @__PURE__ */ new Date()), async (response) => {
+    const xml = await response.text();
+    const result = xml.match(/<GetCallerIdentityResult>([\s\S]*?)<\/GetCallerIdentityResult>/)?.[1];
+    const account = result?.match(/<Account>([0-9]{12})<\/Account>/)?.[1];
+    const arn = result?.match(/<Arn>(arn:[\w:/+=,.@-]+)<\/Arn>/)?.[1];
+    if (!account || !arn)
+      return unverified("Unexpected AWS identity response.");
+    const principal = arn.endsWith(":root") ? "root" : arn.includes(":user/") ? "IAM user" : arn.includes(":assumed-role/") || arn.includes(":role/") ? "IAM role" : "principal";
+    const userId = safe(result?.match(/<UserId>([^<]+)<\/UserId>/)?.[1]);
+    const identity = `AWS account ${safe(account) ?? "[redacted]"}; ${principal} ARN ${safe(arn) ?? "[redacted]"}`;
+    return {
+      verified: true,
+      identity,
+      message: `${identity}${userId ? `; user ID ${userId}` : ""}.`,
+      scopeAvailability: "unavailable",
+      scopeNote: "AWS sts:GetCallerIdentity returns caller identity only and does not expose IAM policies or permissions."
+    };
+  });
+}
+
+// packages/cli/dist/live.js
+var GITHUB_RULES = /* @__PURE__ */ new Set([
+  "github-classic-pat",
+  "github-fine-grained-pat",
+  "github-oauth-token",
+  "github-app-token"
+]);
+var STRIPE_RULES = /* @__PURE__ */ new Set([
+  "stripe-live-secret",
+  "stripe-test-secret",
+  "stripe-live-restricted",
+  "stripe-test-restricted"
+]);
+var SLACK_RULES = /* @__PURE__ */ new Set(["slack-user-token", "slack-bot-token", "slack-app-token"]);
+var OPENAI_RULES = /* @__PURE__ */ new Set([
+  "openai-admin-key",
+  "openai-project-key",
+  "openai-service-account-key",
+  "openai-legacy-key"
+]);
+var AWS_RULES = /* @__PURE__ */ new Set(["aws-access-key-id", "aws-sts-access-key-id", "aws-secret-access-key"]);
+var AWS_PAIR_RULES = PROVIDER_RULES.filter((rule) => AWS_RULES.has(rule.id));
+var MAX_FIELD_LENGTH = 4096;
+var recordedLiveNotes = /* @__PURE__ */ new WeakMap();
+function formatLiveNote(live) {
+  return `Live ${live.status === "verified" ? "verified" : "not verified"}: ${live.summary}`;
+}
+function isLiveNote(finding, note) {
+  return recordedLiveNotes.get(finding) === note || finding.live !== void 0 && note === formatLiveNote(finding.live);
+}
+function providerFor(id) {
+  if (GITHUB_RULES.has(id))
+    return "GitHub";
+  if (AWS_RULES.has(id))
+    return "AWS";
+  if (STRIPE_RULES.has(id))
+    return "Stripe";
+  if (SLACK_RULES.has(id))
+    return "Slack";
+  if (OPENAI_RULES.has(id))
+    return "OpenAI";
+  return void 0;
+}
+function safeField(value, secrets) {
+  if (typeof value !== "string" || value.length > MAX_FIELD_LENGTH || !/^[\x20-\x7e]+$/.test(value))
+    return;
+  for (const secret of secrets) {
+    if (secret && value.includes(secret))
+      return "[redacted]";
+  }
+  return value;
+}
+function oauthScopes(response, safe, missingNote) {
+  const header = response.headers.get("X-OAuth-Scopes");
+  if (header === null)
+    return { scopeAvailability: "unavailable", scopeNote: missingNote };
+  const unreadable = {
+    scopeAvailability: "unavailable",
+    scopeNote: "X-OAuth-Scopes did not contain readable scope names."
+  };
+  if (header.length > MAX_FIELD_LENGTH)
+    return unreadable;
+  const listed = header.split(",").map((scope) => scope.trim()).filter(Boolean);
+  if (listed.length === 0) {
+    return { scopes: [], scopeAvailability: "none", scopeNote: "No OAuth scopes listed in X-OAuth-Scopes." };
+  }
+  const scopes = listed.map(safe).filter((scope) => scope !== void 0);
+  if (scopes.length === 0)
+    return unreadable;
+  return { scopes, scopeAvailability: "reported" };
+}
+async function responseObject(response) {
+  const data = await response.json();
+  return data !== null && typeof data === "object" && !Array.isArray(data) ? data : null;
+}
+async function checkBearer(request, provider, finding, token, safe) {
+  const headers = { authorization: `Bearer ${token}` };
+  switch (provider) {
+    case "GitHub":
+      return request(provider, { ...headers, accept: "application/vnd.github+json" }, async (response) => {
+        const data = await responseObject(response);
+        const login = safe(data?.login);
+        const type = safe(data?.type);
+        const identity = login ? `login ${login}${type ? ` (${type})` : ""}` : void 0;
+        const message = `${finding.keyType} accepted by /user${identity ? `; ${identity}` : ""}.`;
+        if (finding.id === "github-fine-grained-pat") {
+          return {
+            verified: true,
+            identity,
+            message,
+            scopeAvailability: "unavailable",
+            scopeNote: "GitHub /user does not expose repository list or granular permissions for fine-grained PATs."
+          };
+        }
+        const scope = oauthScopes(response, safe, "Provider did not return X-OAuth-Scopes for this token.");
+        const listed = scope.scopes?.length ? safe(scope.scopes.join(", ")) : void 0;
+        return {
+          verified: true,
+          identity,
+          ...scope,
+          message: listed ? `${message} OAuth scopes: ${listed}.` : message
+        };
+      });
+    case "Stripe":
+      return request(provider, headers, async (response) => {
+        const data = await responseObject(response);
+        if (typeof data?.id !== "string" || !/^acct_[A-Za-z0-9]+$/.test(data.id)) {
+          return unverified("Unexpected Stripe account response.");
+        }
+        const mode = finding.id.startsWith("stripe-live-") ? "Live" : "Test";
+        const account = safe(data.id) ?? "[unavailable]";
+        const identity = `${mode} mode; Stripe account ${account}`;
+        const capabilities = [
+          typeof data.charges_enabled === "boolean" ? `charges ${data.charges_enabled ? "enabled" : "disabled"}` : void 0,
+          typeof data.payouts_enabled === "boolean" ? `payouts ${data.payouts_enabled ? "enabled" : "disabled"}` : void 0
+        ].filter(Boolean);
+        const restricted = finding.id.endsWith("-restricted");
+        return {
+          verified: true,
+          identity,
+          message: `${identity}${capabilities.length ? `; ${capabilities.join(", ")}` : ""}.`,
+          scopeAvailability: restricted ? "unavailable" : "full",
+          scopeNote: restricted ? "Stripe /v1/account does not expose granular permissions for restricted keys." : "Standard Stripe secret keys carry full account access rather than granular scopes."
+        };
+      });
+    case "Slack":
+      return request(provider, headers, async (response) => {
+        const data = await responseObject(response);
+        if (data?.ok !== true)
+          return unverified("Slack auth.test did not verify this token.");
+        const team = safe(data.team) ?? safe(data.team_id) ?? "not reported";
+        const user = safe(data.user) ?? safe(data.user_id) ?? "not reported";
+        const bot = safe(data.bot_id);
+        const identity = `Workspace: ${team}; user: ${user}${bot ? `; bot: ${bot}` : ""}`;
+        const scope = oauthScopes(response, safe, "Slack auth.test did not return X-OAuth-Scopes for this token.");
+        const listed = scope.scopes?.length ? safe(scope.scopes.join(", ")) : void 0;
+        return {
+          verified: true,
+          identity,
+          ...scope,
+          message: `${identity}.${listed ? ` OAuth scopes: ${listed}.` : ""}`
+        };
+      });
+    case "OpenAI":
+      return request(provider, headers, async (response) => {
+        const data = await responseObject(response);
+        const count = Array.isArray(data?.data) ? data.data.length : void 0;
+        return {
+          verified: true,
+          message: `Key accepted by /v1/models${count === void 0 ? "" : ` (${count} ${count === 1 ? "model" : "models"} accessible)`}. Type from prefix: ${finding.keyType}.`,
+          scopeAvailability: "unavailable",
+          scopeNote: "OpenAI /v1/models does not expose granular key permissions or project/organization scopes."
+        };
+      });
+  }
+}
+function checkAwsFinding(request, finding, entries, safe, cached) {
+  if (finding.variables.length !== 2)
+    return unverified("AWS key ID and secret must be paired in the same file.");
+  const [accessVariable, secretVariable] = finding.variables;
+  const accessEntries = entries.filter((entry) => entry.key === accessVariable);
+  const secretEntries = entries.filter((entry) => entry.key === secretVariable);
+  const candidates = entries.filter((entry) => AWS_PAIR_RULES.some((rule) => (!rule.keyNamePattern || rule.keyNamePattern.test(entry.key)) && rule.pattern.test(entry.value.trim())));
+  if (accessEntries.length !== 1 || secretEntries.length !== 1 || candidates.length !== 2) {
+    return unverified("AWS key pairing is ambiguous; check one credential pair per file.");
+  }
+  const access = accessEntries[0].value.trim();
+  const secret = secretEntries[0].value.trim();
+  let session;
+  if (finding.id === "aws-sts-access-key-id") {
+    const sessions = entries.filter((entry) => entry.key === "AWS_SESSION_TOKEN");
+    session = sessions.length === 1 ? sessions[0].value.trim() : void 0;
+    if (!session)
+      return unverified("Temporary AWS credentials require one AWS_SESSION_TOKEN in the same file.");
+  }
+  const credentials = [access, secret, ...session ? [session] : []];
+  return cached(JSON.stringify(["AWS", ...credentials]), () => checkAws(request, access, secret, session, (value) => {
+    const field = safeField(value, credentials);
+    return field === "[redacted]" ? field : safe(field);
+  }));
+}
+async function verifyFindings(report, inputs, announce) {
+  const entriesByFile = new Map(inputs.map((input) => [input.file, parseEnv(input.content).entries]));
+  const secrets = /* @__PURE__ */ new Set();
+  for (const finding of report.findings) {
+    if (finding.secretClass !== "secret")
+      continue;
+    for (const entry of entriesByFile.get(finding.file) ?? []) {
+      if (finding.variables.includes(entry.key) && (finding.variables.length > 1 || entry.line === finding.line)) {
+        secrets.add(entry.value.trim());
+      }
+    }
+  }
+  const safe = (value) => safeField(value, secrets);
+  const request = createLiveRequest(announce);
+  const results = /* @__PURE__ */ new Map();
+  const cached = async (key, check) => {
+    const existing = results.get(key);
+    if (existing)
+      return existing;
+    const result = await check();
+    results.set(key, result);
+    return result;
+  };
+  for (const finding of report.findings) {
+    const provider = providerFor(finding.id);
+    if (!provider)
+      continue;
+    const entries = entriesByFile.get(finding.file) ?? [];
+    let result;
+    if (provider === "AWS") {
+      result = await checkAwsFinding(request, finding, entries, safe, cached);
+    } else {
+      const token = entries.find((entry) => entry.line === finding.line && entry.key === finding.variable)?.value.trim();
+      if (!token)
+        continue;
+      result = await cached(JSON.stringify([provider, token]), () => checkBearer(request, provider, finding, token, safe));
+    }
+    finding.live = {
+      status: result.verified ? "verified" : "not-verified",
+      provider,
+      tokenType: finding.keyType,
+      identity: result.identity,
+      scopes: result.scopes,
+      scopeAvailability: result.scopeAvailability,
+      scopeNote: result.scopeNote,
+      summary: result.message
+    };
+    if (result.verified)
+      finding.confidence = "verified";
+    const note = formatLiveNote(finding.live);
+    (finding.notes ??= []).push(note);
+    recordedLiveNotes.set(finding, note);
+  }
+}
+
 // packages/cli/dist/format.js
 var ANSI = {
   reset: "\x1B[0m",
@@ -2518,13 +2879,12 @@ function renderFindingDetail(f, index, color) {
     `   Impact:    ${sanitizeTerminal(f.impact)}`,
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`
   ];
-  const liveStatus = f.live?.status === "verified" ? "verified" : "not verified";
-  const liveNote = f.live && `Live ${liveStatus}: ${f.live.summary}`;
   for (const note of f.notes ?? []) {
-    if (note !== liveNote)
+    if (!isLiveNote(f, note))
       lines.push(`   Note:      ${sanitizeTerminal(note)}`);
   }
   if (f.live) {
+    const liveStatus = f.live.status === "verified" ? "verified" : "not verified";
     lines.push(`   Live:      ${liveStatus}: ${sanitizeTerminal(f.live.summary)}`);
     if (f.live.scopeNote && !f.live.summary.includes(f.live.scopeNote)) {
       lines.push(`   Scopes:    ${sanitizeTerminal(f.live.scopeNote)}`);
@@ -5404,358 +5764,6 @@ function loadIgnore(cwd, files, explicitPath) {
     const ignore = finding.file === void 0 ? void 0 : byFile.get(finding.file);
     return ignore !== void 0 && matchesIgnore(finding, ignore.patterns, ignore.relativeFile);
   };
-}
-
-// packages/cli/dist/live-aws.js
-import { createHash as createHash2, createHmac } from "node:crypto";
-
-// packages/cli/dist/live-request.js
-import { setTimeout as delay } from "node:timers/promises";
-var TARGETS = {
-  GitHub: { method: "GET", url: "https://api.github.com/user" },
-  AWS: Object.freeze({
-    method: "POST",
-    url: "https://sts.amazonaws.com/",
-    body: "Action=GetCallerIdentity&Version=2011-06-15"
-  }),
-  Stripe: { method: "GET", url: "https://api.stripe.com/v1/account" },
-  Slack: { method: "POST", url: "https://slack.com/api/auth.test" },
-  OpenAI: { method: "GET", url: "https://api.openai.com/v1/models" }
-};
-var AWS_IDENTITY_TARGET = TARGETS.AWS;
-function unverified(message) {
-  return { verified: false, message, scopeAvailability: "unknown" };
-}
-function createLiveRequest(announce) {
-  let nextRequestAt = 0;
-  return async (provider, headers, inspect) => {
-    const target = TARGETS[provider];
-    const remaining = nextRequestAt - performance.now();
-    if (remaining > 0)
-      await delay(Math.ceil(remaining));
-    nextRequestAt = performance.now() + 250;
-    announce(`dotscope: live ${provider} ${target.method} ${target.url}${provider === "AWS" ? " (sts:GetCallerIdentity)" : ""}
-`);
-    const signal = AbortSignal.timeout(5e3);
-    let response;
-    try {
-      response = await fetch(target.url, {
-        method: target.method,
-        body: "body" in target ? target.body : void 0,
-        headers,
-        redirect: "manual",
-        signal
-      });
-      if (response.status === 401 || response.status === 403) {
-        return unverified(`Authentication or permission refused (HTTP ${response.status}).`);
-      }
-      if (response.status >= 300 && response.status < 400) {
-        return unverified("Redirect refused.");
-      }
-      if (response.status === 429)
-        return unverified("Rate limited (HTTP 429).");
-      if (!response.ok)
-        return unverified(`Provider returned HTTP ${response.status}.`);
-      return await inspect(response);
-    } catch {
-      return unverified(signal.aborted ? "Request timed out." : "Request or response could not be processed.");
-    } finally {
-      if (response?.body && !response.body.locked && !response.bodyUsed) {
-        void response.body.cancel().catch(() => {
-        });
-      }
-    }
-  };
-}
-
-// packages/cli/dist/live-aws.js
-var STS_REGION = "us-east-1";
-var STS_SERVICE = "sts";
-function sha256(text) {
-  return createHash2("sha256").update(text).digest("hex");
-}
-function hmac(key, text) {
-  return createHmac("sha256", key).update(text).digest();
-}
-function signIdentityRequest(accessKey, secretKey, sessionToken, now) {
-  const endpoint = new URL(AWS_IDENTITY_TARGET.url);
-  const timestamp = now.toISOString().replace(/[-:]|\.\d{3}/g, "");
-  const date = timestamp.slice(0, 8);
-  const headers = {
-    "content-type": "application/x-www-form-urlencoded; charset=utf-8",
-    host: endpoint.host,
-    "x-amz-date": timestamp
-  };
-  if (sessionToken)
-    headers["x-amz-security-token"] = sessionToken;
-  const names = Object.keys(headers).sort();
-  const signedHeaders = names.join(";");
-  const canonicalHeaders = names.map((name) => `${name}:${headers[name]}
-`).join("");
-  const canonicalRequest = [
-    AWS_IDENTITY_TARGET.method,
-    endpoint.pathname,
-    "",
-    canonicalHeaders,
-    signedHeaders,
-    sha256(AWS_IDENTITY_TARGET.body)
-  ].join("\n");
-  const scope = `${date}/${STS_REGION}/${STS_SERVICE}/aws4_request`;
-  const stringToSign = ["AWS4-HMAC-SHA256", timestamp, scope, sha256(canonicalRequest)].join("\n");
-  const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretKey}`, date), STS_REGION), STS_SERVICE), "aws4_request");
-  const signature = hmac(signingKey, stringToSign).toString("hex");
-  headers.authorization = `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  return headers;
-}
-function checkAws(request, accessKey, secretKey, sessionToken, safe) {
-  if (sessionToken && !/^[A-Za-z0-9/+=]+$/.test(sessionToken)) {
-    return unverified("AWS session token format not recognized.");
-  }
-  return request("AWS", signIdentityRequest(accessKey, secretKey, sessionToken, /* @__PURE__ */ new Date()), async (response) => {
-    const xml = await response.text();
-    const result = xml.match(/<GetCallerIdentityResult>([\s\S]*?)<\/GetCallerIdentityResult>/)?.[1];
-    const account = result?.match(/<Account>([0-9]{12})<\/Account>/)?.[1];
-    const arn = result?.match(/<Arn>(arn:[\w:/+=,.@-]+)<\/Arn>/)?.[1];
-    if (!account || !arn)
-      return unverified("Unexpected AWS identity response.");
-    const principal = arn.endsWith(":root") ? "root" : arn.includes(":user/") ? "IAM user" : arn.includes(":assumed-role/") || arn.includes(":role/") ? "IAM role" : "principal";
-    const userId = safe(result?.match(/<UserId>([^<]+)<\/UserId>/)?.[1]);
-    const identity = `AWS account ${safe(account) ?? "[redacted]"}; ${principal} ARN ${safe(arn) ?? "[redacted]"}`;
-    return {
-      verified: true,
-      identity,
-      message: `${identity}${userId ? `; user ID ${userId}` : ""}.`,
-      scopeAvailability: "unavailable",
-      scopeNote: "AWS sts:GetCallerIdentity returns caller identity only and does not expose IAM policies or permissions."
-    };
-  });
-}
-
-// packages/cli/dist/live.js
-var GITHUB_RULES = /* @__PURE__ */ new Set([
-  "github-classic-pat",
-  "github-fine-grained-pat",
-  "github-oauth-token",
-  "github-app-token"
-]);
-var STRIPE_RULES = /* @__PURE__ */ new Set([
-  "stripe-live-secret",
-  "stripe-test-secret",
-  "stripe-live-restricted",
-  "stripe-test-restricted"
-]);
-var SLACK_RULES = /* @__PURE__ */ new Set(["slack-user-token", "slack-bot-token", "slack-app-token"]);
-var OPENAI_RULES = /* @__PURE__ */ new Set([
-  "openai-admin-key",
-  "openai-project-key",
-  "openai-service-account-key",
-  "openai-legacy-key"
-]);
-var AWS_RULES = /* @__PURE__ */ new Set(["aws-access-key-id", "aws-sts-access-key-id", "aws-secret-access-key"]);
-var AWS_PAIR_RULES = PROVIDER_RULES.filter((rule) => AWS_RULES.has(rule.id));
-var MAX_FIELD_LENGTH = 4096;
-function providerFor(id) {
-  if (GITHUB_RULES.has(id))
-    return "GitHub";
-  if (AWS_RULES.has(id))
-    return "AWS";
-  if (STRIPE_RULES.has(id))
-    return "Stripe";
-  if (SLACK_RULES.has(id))
-    return "Slack";
-  if (OPENAI_RULES.has(id))
-    return "OpenAI";
-  return void 0;
-}
-function safeField(value, secrets) {
-  if (typeof value !== "string" || value.length > MAX_FIELD_LENGTH || !/^[\x20-\x7e]+$/.test(value))
-    return;
-  for (const secret of secrets) {
-    if (secret && value.includes(secret))
-      return "[redacted]";
-  }
-  return value;
-}
-function oauthScopes(response, safe, missingNote) {
-  const header = response.headers.get("X-OAuth-Scopes");
-  if (header === null)
-    return { scopeAvailability: "unavailable", scopeNote: missingNote };
-  const unreadable = {
-    scopeAvailability: "unavailable",
-    scopeNote: "X-OAuth-Scopes did not contain readable scope names."
-  };
-  if (header.length > MAX_FIELD_LENGTH)
-    return unreadable;
-  const listed = header.split(",").map((scope) => scope.trim()).filter(Boolean);
-  if (listed.length === 0) {
-    return { scopes: [], scopeAvailability: "none", scopeNote: "No OAuth scopes listed in X-OAuth-Scopes." };
-  }
-  const scopes = listed.map(safe).filter((scope) => scope !== void 0);
-  if (scopes.length === 0)
-    return unreadable;
-  return { scopes, scopeAvailability: "reported" };
-}
-async function responseObject(response) {
-  const data = await response.json();
-  return data !== null && typeof data === "object" && !Array.isArray(data) ? data : null;
-}
-async function checkBearer(request, provider, finding, token, safe) {
-  const headers = { authorization: `Bearer ${token}` };
-  switch (provider) {
-    case "GitHub":
-      return request(provider, { ...headers, accept: "application/vnd.github+json" }, async (response) => {
-        const data = await responseObject(response);
-        const login = safe(data?.login);
-        const type = safe(data?.type);
-        const identity = login ? `login ${login}${type ? ` (${type})` : ""}` : void 0;
-        const message = `${finding.keyType} accepted by /user${identity ? `; ${identity}` : ""}.`;
-        if (finding.id === "github-fine-grained-pat") {
-          return {
-            verified: true,
-            identity,
-            message,
-            scopeAvailability: "unavailable",
-            scopeNote: "GitHub /user does not expose repository list or granular permissions for fine-grained PATs."
-          };
-        }
-        const scope = oauthScopes(response, safe, "Provider did not return X-OAuth-Scopes for this token.");
-        const listed = scope.scopes?.length ? safe(scope.scopes.join(", ")) : void 0;
-        return {
-          verified: true,
-          identity,
-          ...scope,
-          message: listed ? `${message} OAuth scopes: ${listed}.` : message
-        };
-      });
-    case "Stripe":
-      return request(provider, headers, async (response) => {
-        const data = await responseObject(response);
-        if (typeof data?.id !== "string" || !/^acct_[A-Za-z0-9]+$/.test(data.id)) {
-          return unverified("Unexpected Stripe account response.");
-        }
-        const mode = finding.id.startsWith("stripe-live-") ? "Live" : "Test";
-        const account = safe(data.id) ?? "[unavailable]";
-        const identity = `${mode} mode; Stripe account ${account}`;
-        const capabilities = [
-          typeof data.charges_enabled === "boolean" ? `charges ${data.charges_enabled ? "enabled" : "disabled"}` : void 0,
-          typeof data.payouts_enabled === "boolean" ? `payouts ${data.payouts_enabled ? "enabled" : "disabled"}` : void 0
-        ].filter(Boolean);
-        const restricted = finding.id.endsWith("-restricted");
-        return {
-          verified: true,
-          identity,
-          message: `${identity}${capabilities.length ? `; ${capabilities.join(", ")}` : ""}.`,
-          scopeAvailability: restricted ? "unavailable" : "full",
-          scopeNote: restricted ? "Stripe /v1/account does not expose granular permissions for restricted keys." : "Standard Stripe secret keys carry full account access rather than granular scopes."
-        };
-      });
-    case "Slack":
-      return request(provider, headers, async (response) => {
-        const data = await responseObject(response);
-        if (data?.ok !== true)
-          return unverified("Slack auth.test did not verify this token.");
-        const team = safe(data.team) ?? safe(data.team_id) ?? "not reported";
-        const user = safe(data.user) ?? safe(data.user_id) ?? "not reported";
-        const bot = safe(data.bot_id);
-        const identity = `Workspace: ${team}; user: ${user}${bot ? `; bot: ${bot}` : ""}`;
-        const scope = oauthScopes(response, safe, "Slack auth.test did not return X-OAuth-Scopes for this token.");
-        const listed = scope.scopes?.length ? safe(scope.scopes.join(", ")) : void 0;
-        return {
-          verified: true,
-          identity,
-          ...scope,
-          message: `${identity}.${listed ? ` OAuth scopes: ${listed}.` : ""}`
-        };
-      });
-    case "OpenAI":
-      return request(provider, headers, async (response) => {
-        const data = await responseObject(response);
-        const count = Array.isArray(data?.data) ? data.data.length : void 0;
-        return {
-          verified: true,
-          message: `Key accepted by /v1/models${count === void 0 ? "" : ` (${count} ${count === 1 ? "model" : "models"} accessible)`}. Type from prefix: ${finding.keyType}.`,
-          scopeAvailability: "unavailable",
-          scopeNote: "OpenAI /v1/models does not expose granular key permissions or project/organization scopes."
-        };
-      });
-  }
-}
-function checkAwsFinding(request, finding, entries, safe, cached) {
-  if (finding.variables.length !== 2)
-    return unverified("AWS key ID and secret must be paired in the same file.");
-  const [accessVariable, secretVariable] = finding.variables;
-  const accessEntries = entries.filter((entry) => entry.key === accessVariable);
-  const secretEntries = entries.filter((entry) => entry.key === secretVariable);
-  const candidates = entries.filter((entry) => AWS_PAIR_RULES.some((rule) => (!rule.keyNamePattern || rule.keyNamePattern.test(entry.key)) && rule.pattern.test(entry.value.trim())));
-  if (accessEntries.length !== 1 || secretEntries.length !== 1 || candidates.length !== 2) {
-    return unverified("AWS key pairing is ambiguous; check one credential pair per file.");
-  }
-  const access = accessEntries[0].value.trim();
-  const secret = secretEntries[0].value.trim();
-  let session;
-  if (finding.id === "aws-sts-access-key-id") {
-    const sessions = entries.filter((entry) => entry.key === "AWS_SESSION_TOKEN");
-    session = sessions.length === 1 ? sessions[0].value.trim() : void 0;
-    if (!session)
-      return unverified("Temporary AWS credentials require one AWS_SESSION_TOKEN in the same file.");
-  }
-  const credentials = [access, secret, ...session ? [session] : []];
-  return cached(JSON.stringify(["AWS", ...credentials]), () => checkAws(request, access, secret, session, (value) => {
-    const field = safeField(value, credentials);
-    return field === "[redacted]" ? field : safe(field);
-  }));
-}
-async function verifyFindings(report, inputs, announce) {
-  const entriesByFile = new Map(inputs.map((input) => [input.file, parseEnv(input.content).entries]));
-  const secrets = /* @__PURE__ */ new Set();
-  for (const finding of report.findings) {
-    if (finding.secretClass !== "secret")
-      continue;
-    for (const entry of entriesByFile.get(finding.file) ?? []) {
-      if (finding.variables.includes(entry.key) && (finding.variables.length > 1 || entry.line === finding.line)) {
-        secrets.add(entry.value.trim());
-      }
-    }
-  }
-  const safe = (value) => safeField(value, secrets);
-  const request = createLiveRequest(announce);
-  const results = /* @__PURE__ */ new Map();
-  const cached = async (key, check) => {
-    const existing = results.get(key);
-    if (existing)
-      return existing;
-    const result = await check();
-    results.set(key, result);
-    return result;
-  };
-  for (const finding of report.findings) {
-    const provider = providerFor(finding.id);
-    if (!provider)
-      continue;
-    const entries = entriesByFile.get(finding.file) ?? [];
-    let result;
-    if (provider === "AWS") {
-      result = await checkAwsFinding(request, finding, entries, safe, cached);
-    } else {
-      const token = entries.find((entry) => entry.line === finding.line && entry.key === finding.variable)?.value.trim();
-      if (!token)
-        continue;
-      result = await cached(JSON.stringify([provider, token]), () => checkBearer(request, provider, finding, token, safe));
-    }
-    finding.live = {
-      status: result.verified ? "verified" : "not-verified",
-      provider,
-      tokenType: finding.keyType,
-      identity: result.identity,
-      scopes: result.scopes,
-      scopeAvailability: result.scopeAvailability,
-      scopeNote: result.scopeNote,
-      summary: result.message
-    };
-    if (result.verified)
-      finding.confidence = "verified";
-    (finding.notes ??= []).push(`Live ${result.verified ? "verified" : "not verified"}: ${result.message}`);
-  }
 }
 
 // packages/cli/dist/sarif.js
