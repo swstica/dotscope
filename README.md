@@ -1,33 +1,52 @@
 # dotscope
 
-Local `.env` secret impact checker CLI that inspects secrets **offline by default** and suggests the smallest safe scope for every key.
+**Know what your keys can do.** dotscope checks the API keys in your project's `.env` files and tells you what's risky and how to make it safer.
 
-- **Offline by default:** zero network requests, zero telemetry, zero runtime dependencies.
-- **Never prints raw secrets:** table and JSON findings show a redacted fingerprint (for example `sk_live_…4f2a`); SARIF omits values entirely.
-- **Actionable output:** tells you what each secret is, what an attacker could do with it, and how to replace it with a least-privilege key.
-- **Browser exposure detection:** flags secrets placed under `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, and other client-bundled prefixes as `CRITICAL`, while recognizing publishable keys (`pk_live_`, Supabase `anon`) as safe.
+[Landing page](./site/README.md) · [Apache 2.0 license](./LICENSE) · [Node.js 22.12+](https://nodejs.org/en/download)
+
+![Example dotscope scan of fake keys: a Stripe secret in a browser variable is critical, an OpenAI project key is high risk, and a Stripe publishable key needs no change.](docs/assets/terminal-preview.png)
+
+## How it works
+
+![Three steps: scan your .env file locally, see the risk, and switch to a key with only the access you need.](docs/assets/how-it-works.png)
+
+1. **Scan on your computer.** By default, the scan is offline: no uploads or tracking. `npx` may need to download the tool first.
+2. **See what needs attention.** Find keys that could reach the browser, may have too much access, or are reused across files. The report never shows full secret values.
+3. **Know what to change.** Get a safer option for each finding, such as keeping a secret key on the server and using a publishable key in the browser.
 
 ## Quick Start
 
-With Node.js 22.12 or later, run it straight from npm without installing:
+With Node.js 22.12 or later, open a terminal in your project folder and run:
 
 ```bash
-# Inspect .env* files in the current directory
 npx dotscope
+```
 
-# Inspect specific files
+This checks `.env` and `.env.*` files in that folder, skipping standard templates such as `.env.example`.
+
+### Common commands
+
+```bash
+# Check only these files
 npx dotscope .env .env.local
 
-# Machine-readable JSON output
-npx dotscope --json .env
+# Save a JSON report
+npx dotscope --json .env > dotscope.json
 
-# Fail CI on medium or higher findings (default: high)
+# Fail an automated check on medium or higher findings (default: high)
 npx dotscope --fail-on medium .env
+
+# Show all options
+npx dotscope --help
 ```
 
 To run the latest code from GitHub instead, use `npx github:swstica/dotscope`. In CI, pin a version (`npx dotscope@0.1.0`) so a new release can't change your results unexpectedly.
 
-### Exit Codes
+## Reference
+
+<a name="exit-codes"></a>
+<details>
+<summary>Exit codes</summary>
 
 | Exit code | Meaning |
 | --- | --- |
@@ -35,7 +54,11 @@ To run the latest code from GitHub instead, use `npx github:swstica/dotscope`. I
 | `1` | One or more findings at or above `--fail-on` |
 | `2` | CLI usage error or unreadable file |
 
-### Options
+</details>
+
+<a name="options"></a>
+<details>
+<summary>Command options</summary>
 
 | Flag | Description | Default |
 | --- | --- | --- |
@@ -49,7 +72,11 @@ To run the latest code from GitHub instead, use `npx github:swstica/dotscope`. I
 | `-h, --help` | Show help message | — |
 | `-v, --version` | Print CLI version | — |
 
-### Suppress expected findings
+</details>
+
+<a name="suppress-expected-findings"></a>
+<details>
+<summary>Ignore expected findings with .dotscopeignore</summary>
 
 Place a `.dotscopeignore` beside the scanned files or at the project root. For
 each scanned file, dotscope uses the nearest `.dotscopeignore` in its directory
@@ -83,7 +110,11 @@ without suppressions. Suppressed findings are excluded from the output details,
 `--fail-on` threshold and `--live` checks. The table shows their count, and
 JSON reports it as `summary.suppressedFindings`.
 
-### Duplicate secrets
+</details>
+
+<a name="duplicate-secrets"></a>
+<details>
+<summary>Duplicate secrets</summary>
 
 When an identical secret value occurs in several scanned files, dotscope
 applies suppressions first, then reports the remaining occurrences as one
@@ -95,7 +126,11 @@ guidance reflect the whole group.
 SARIF includes those locations in a single result. Matching uses an internal
 hash that is never included in the report.
 
-### Pull request checks with GitHub Actions
+</details>
+
+<a name="pull-request-checks-with-github-actions"></a>
+<details>
+<summary>Pull request checks with GitHub Actions</summary>
 
 The composite action runs the bundled CLI with Node.js 22.12+ and Bash. The
 scan makes no outbound requests, installs no packages, and never runs live
@@ -148,7 +183,11 @@ Set `fail-on: high` to block pull requests with high or critical findings.
 | `sarif-file` | Write to a new file relative to the checkout when `format: sarif`. The action won't overwrite an existing report. | log to stdout |
 | `ignore-file` | Checkout-relative path to an explicit [ignore file](#suppress-expected-findings). | auto-discover |
 
-### GitHub Code Scanning
+</details>
+
+<a name="github-code-scanning"></a>
+<details>
+<summary>GitHub Code Scanning (SARIF)</summary>
 
 From the root of the project you want to scan, export SARIF 2.1.0:
 
@@ -164,7 +203,11 @@ The report includes rule definitions and file and line locations, but omits cred
 
 With `--live`, SARIF includes the verification outcome for each checked finding, but not provider response details.
 
-### Live scope checks
+</details>
+
+<a name="live-scope-checks"></a>
+<details>
+<summary>Optional live scope checks</summary>
 
 Run `npx dotscope --live .env` to check supported credentials directly with their providers. This sends the detected credential only to its provider's fixed HTTPS endpoint, not to a dotscope backend. Each request is printed to stderr before sending (method and URL, never credentials), so JSON and SARIF still emit only JSON on stdout.
 
@@ -178,7 +221,13 @@ Run `npx dotscope --live .env` to check supported credentials directly with thei
 
 AWS checks require one unambiguous access key ID and secret pair in the same file; temporary credentials also require `AWS_SESSION_TOKEN` in that file. No ambient AWS credentials are used. Stripe publishable keys and providers without a live adapter are not sent. Checks are sequential and spaced at least 250 ms apart, with a five-second request timeout, no redirects, and no retries. A failed check is reported as not verified, not as proof the key is invalid; live results do not change offline severity or exit-code rules.
 
-## What It Detects (v0.1)
+</details>
+
+<a name="what-it-detects-v01"></a>
+<details>
+<summary>Supported providers and what dotscope detects (v0.1)</summary>
+
+Secrets under browser-bundled prefixes such as `VITE_` and `NEXT_PUBLIC_` are flagged as `CRITICAL`. Keys designed to be public, such as Stripe `pk_live_` and Supabase `anon`, aren't treated as exposed secrets.
 
 | Category | Examples |
 | --- | --- |
@@ -209,11 +258,19 @@ AWS checks require one unambiguous access key ID and secret pair in the same fil
 | **Public Prefixes** | `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, `NUXT_PUBLIC_`, `GATSBY_`, `ASTRO_PUBLIC_`, `SVELTE_APP_` |
 | **Generic** | PEM private keys (Critical) and high-entropy secret-named variables (Medium, `likely`) |
 
-## How `dotscope` Compares to Secret Scanners
+</details>
+
+<a name="how-dotscope-compares-to-secret-scanners"></a>
+<details>
+<summary>How dotscope compares to other secret scanners</summary>
 
 Tools like **gitleaks** and **trufflehog** find secrets leaked into git commits and source code. `dotscope` is complementary: it inspects your local `.env` files *before* anything leaks, explains the real impact of each leaked key, catches browser-prefix exposure mistakes, and gives concrete smallest-safe-scope replacements.
 
-## Architecture
+</details>
+
+<a name="architecture"></a>
+<details>
+<summary>Architecture</summary>
 
 ```text
 packages/
@@ -225,7 +282,11 @@ docs/
 
 The root `dotscope` package bundles the CLI and core into one executable with no runtime dependencies.
 
-## Development
+</details>
+
+<a name="development"></a>
+<details>
+<summary>Development</summary>
 
 ### Landing page
 
@@ -243,7 +304,10 @@ npm run typecheck
 npm test
 ```
 
+</details>
+
 ## Security & License
 
+- Standard scans make no network requests and collect no telemetry. Terminal and JSON reports show only a redacted fingerprint (for example, `sk_test_…DEMO`); SARIF reports omit key values and fingerprints entirely. Only [optional live checks](#live-scope-checks) contact providers.
 - See [SECURITY.md](./SECURITY.md) and [docs/THREAT_MODEL.md](./docs/THREAT_MODEL.md) for our offline and redaction guarantees.
 - Licensed under the [Apache License 2.0](./LICENSE).
