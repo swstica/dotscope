@@ -22,6 +22,8 @@ export {
   type Finding,
   type FindingLocation,
   type JwtMetadata,
+  type LiveScopeAvailability,
+  type LiveVerification,
   type ParseResult,
   type ParseWarning,
   type ProviderRule,

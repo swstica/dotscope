@@ -1,4 +1,5 @@
 import type { Finding, ScanReport, Severity } from "@dotscope/core";
+import { isLiveNote } from "./live.js";
 
 export interface FormatOptions {
   color: boolean;
@@ -122,9 +123,14 @@ function renderFindingDetail(f: Finding, index: number, color: boolean): string 
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`,
   ];
 
-  if (f.notes && f.notes.length > 0) {
-    for (const note of f.notes) {
-      lines.push(`   Note:      ${sanitizeTerminal(note)}`);
+  for (const note of f.notes ?? []) {
+    if (!isLiveNote(f, note)) lines.push(`   Note:      ${sanitizeTerminal(note)}`);
+  }
+  if (f.live) {
+    const liveStatus = f.live.status === "verified" ? "verified" : "not verified";
+    lines.push(`   Live:      ${liveStatus}: ${sanitizeTerminal(f.live.summary)}`);
+    if (f.live.scopeNote && !f.live.summary.includes(f.live.scopeNote)) {
+      lines.push(`   Scopes:    ${sanitizeTerminal(f.live.scopeNote)}`);
     }
   }
 

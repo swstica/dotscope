@@ -93,6 +93,19 @@ export interface FindingLocation {
   line: number;
 }
 
+export type LiveScopeAvailability = "reported" | "none" | "unavailable" | "full" | "unknown";
+
+export interface LiveVerification {
+  status: "verified" | "not-verified";
+  provider: string;
+  tokenType?: string;
+  identity?: string;
+  scopes?: string[];
+  scopeAvailability: LiveScopeAvailability;
+  scopeNote?: string;
+  summary: string;
+}
+
 export interface Finding extends FindingLocation {
   id: string;
   variables: string[];
@@ -114,6 +127,7 @@ export interface Finding extends FindingLocation {
   docUrl?: string;
   lastVerified?: string;
   notes?: string[];
+  live?: LiveVerification;
   jwt?: JwtMetadata;
   connectionString?: ConnectionStringMetadata;
 }
