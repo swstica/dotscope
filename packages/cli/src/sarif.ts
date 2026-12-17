@@ -28,10 +28,7 @@ function physicalLocation(uri: string, startLine: number) {
   return { artifactLocation: { uri }, region: { startLine } };
 }
 
-export function formatSarif(
-  report: ScanReport,
-  verifiedByFinding?: ReadonlyMap<Finding, boolean>
-): string {
+export function formatSarif(report: ScanReport): string {
   const rules = new Map<string, { id: string; shortDescription: { text: string } }>();
   const results = report.findings.map((finding) => {
     if (!rules.has(finding.id)) {
@@ -41,7 +38,7 @@ export function formatSarif(
       });
     }
 
-    const verified = verifiedByFinding?.get(finding);
+    const { live } = finding;
     const uri = finding.file ? artifactUri(finding.file) : undefined;
     const pair = twilioPair(finding);
     return {
@@ -65,8 +62,10 @@ export function formatSarif(
         physicalLocation: physicalLocation(uri, pair.sidLine),
         message: { text: "Paired Twilio Account SID." },
       }] : undefined,
-      properties: verified === undefined ? undefined : {
-        liveVerification: verified ? "verified" : "not-verified",
+      properties: live === undefined ? undefined : {
+        liveVerification: live.status,
+        liveScopeAvailability: live.scopeAvailability,
+        liveScopeLimitation: live.scopeAvailability === "unavailable" ? live.scopeNote : undefined,
       },
     };
   });

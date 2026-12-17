@@ -122,9 +122,15 @@ function renderFindingDetail(f: Finding, index: number, color: boolean): string 
     `   Safe scope: ${sanitizeTerminal(f.smallestSafeScope)}`,
   ];
 
-  if (f.notes && f.notes.length > 0) {
-    for (const note of f.notes) {
-      lines.push(`   Note:      ${sanitizeTerminal(note)}`);
+  const liveStatus = f.live?.status === "verified" ? "verified" : "not verified";
+  const liveNote = f.live && `Live ${liveStatus}: ${f.live.summary}`;
+  for (const note of f.notes ?? []) {
+    if (note !== liveNote) lines.push(`   Note:      ${sanitizeTerminal(note)}`);
+  }
+  if (f.live) {
+    lines.push(`   Live:      ${liveStatus}: ${sanitizeTerminal(f.live.summary)}`);
+    if (f.live.scopeNote && !f.live.summary.includes(f.live.scopeNote)) {
+      lines.push(`   Scopes:    ${sanitizeTerminal(f.live.scopeNote)}`);
     }
   }
 

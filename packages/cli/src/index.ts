@@ -6,7 +6,6 @@ import {
   SEVERITY_ORDER,
   scanFiles,
   shouldFail,
-  type Finding,
   type ScanFileInput,
   type ScanOptions,
   type Severity,
@@ -184,12 +183,12 @@ export function runCli(argv: readonly string[], io: CliIO = {}): number | Promis
   const { live, color, "no-color": noColor } = parsed.values;
   const exitCode = failOn !== "none" && shouldFail(report, failOn) ? 1 : 0;
 
-  function finish(verifiedByFinding?: ReadonlyMap<Finding, boolean>): number {
+  function finish(): number {
     if (format === "sarif") {
       for (const warning of report.warnings) {
         stderr(`dotscope: line ${warning.line}: ${sanitizeTerminal(warning.message)}\n`);
       }
-      stdout(formatSarif(report, verifiedByFinding));
+      stdout(formatSarif(report));
     } else if (format === "json") {
       stdout(formatJson(report));
     } else {

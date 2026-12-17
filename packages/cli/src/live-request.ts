@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { LiveScopeAvailability } from "@dotscope/core";
 
 const TARGETS = {
   GitHub: { method: "GET", url: "https://api.github.com/user" },
@@ -18,10 +19,14 @@ export const AWS_IDENTITY_TARGET = TARGETS.AWS;
 export interface LiveResult {
   verified: boolean;
   message: string;
+  identity?: string;
+  scopes?: string[];
+  scopeAvailability: LiveScopeAvailability;
+  scopeNote?: string;
 }
 
 export function unverified(message: string): LiveResult {
-  return { verified: false, message };
+  return { verified: false, message, scopeAvailability: "unknown" };
 }
 
 export function createLiveRequest(announce: (text: string) => void) {

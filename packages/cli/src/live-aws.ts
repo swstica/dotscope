@@ -54,17 +54,22 @@ export function checkAws(
   }
   return request("AWS", signIdentityRequest(accessKey, secretKey, sessionToken, new Date()), async (response) => {
     const xml = await response.text();
-    const identity = xml.match(/<GetCallerIdentityResult>([\s\S]*?)<\/GetCallerIdentityResult>/)?.[1];
-    const account = identity?.match(/<Account>([0-9]{12})<\/Account>/)?.[1];
-    const arn = identity?.match(/<Arn>(arn:[\w:/+=,.@-]+)<\/Arn>/)?.[1];
+    const result = xml.match(/<GetCallerIdentityResult>([\s\S]*?)<\/GetCallerIdentityResult>/)?.[1];
+    const account = result?.match(/<Account>([0-9]{12})<\/Account>/)?.[1];
+    const arn = result?.match(/<Arn>(arn:[\w:/+=,.@-]+)<\/Arn>/)?.[1];
     if (!account || !arn) return unverified("Unexpected AWS identity response.");
     const principal = arn.endsWith(":root") ? "root"
       : arn.includes(":user/") ? "IAM user"
       : arn.includes(":assumed-role/") || arn.includes(":role/") ? "IAM role"
       : "principal";
+    const userId = safe(result?.match(/<UserId>([^<]+)<\/UserId>/)?.[1]);
+    const identity = `AWS account ${safe(account) ?? "[redacted]"}; ${principal} ARN ${safe(arn) ?? "[redacted]"}`;
     return {
       verified: true,
-      message: `AWS account ${safe(account) ?? "[redacted]"}; ${principal} ARN ${safe(arn) ?? "[redacted]"}. IAM policies are not returned by GetCallerIdentity.`,
+      identity,
+      message: `${identity}${userId ? `; user ID ${userId}` : ""}.`,
+      scopeAvailability: "unavailable",
+      scopeNote: "AWS sts:GetCallerIdentity returns caller identity only and does not expose IAM policies or permissions.",
     };
   });
 }
