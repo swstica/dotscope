@@ -162,7 +162,7 @@ Upload `dotscope.sarif` with [GitHub's SARIF upload action](https://docs.github.
 
 The report includes rule definitions and file and line locations, but omits credential values, fingerprints, and decoded metadata. Critical and high findings map to `error`, medium to `warning`, and low and info to `note`. Diagnostics go to stderr. `--fail-on none` lets the upload step proceed when findings are present; CLI errors still exit with code `2`.
 
-With `--live`, SARIF includes the verification outcome for each checked finding, but not provider response details.
+With `--live`, SARIF includes the verification outcome, scope availability, and a fixed explanation when scopes are unavailable. It does not include provider response details such as identities, account capabilities, model counts, or scope names.
 
 ### Live scope checks
 
@@ -170,11 +170,13 @@ Run `npx dotscope --live .env` to check supported credentials directly with thei
 
 | Provider | Read-only request | What it verifies |
 | --- | --- | --- |
-| GitHub | `GET https://api.github.com/user` | Token access and reported OAuth scopes; fine-grained repository permissions are not available here |
-| AWS | `POST https://sts.amazonaws.com/` (`GetCallerIdentity`) | Account and principal ARN, not IAM policies |
-| Stripe | `GET https://api.stripe.com/v1/account` | Account and key mode; restricted-key permissions are not available |
-| Slack | `POST https://slack.com/api/auth.test` | Workspace, user or bot, and OAuth scopes when reported |
-| OpenAI | `GET https://api.openai.com/v1/models` | Key access to the models endpoint, not other permissions |
+| GitHub | `GET https://api.github.com/user` | Login, account type, and OAuth scopes when reported; fine-grained PAT repositories and permissions are not exposed |
+| AWS | `POST https://sts.amazonaws.com/` (`GetCallerIdentity`) | Account, principal ARN, and user ID when returned; IAM policies and permissions are not exposed |
+| Stripe | `GET https://api.stripe.com/v1/account` | Account, key mode, and whether charges and payouts are enabled when reported; standard secret keys have full account access, while restricted-key permissions are not exposed |
+| Slack | `POST https://slack.com/api/auth.test` | Workspace, user and optional bot identity, and OAuth scopes when reported |
+| OpenAI | `GET https://api.openai.com/v1/models` | Key access and the number of models returned when available; granular key permissions and project or organization scopes are not exposed |
+
+Table and JSON output show the available live metadata and explain scope limitations. JSON records the result in each checked finding's `live` field: scope availability is `reported`, `none` (the provider listed no OAuth scopes), `unavailable` (the provider did not disclose the scopes), `full` (a standard Stripe secret key), or `unknown` (the check did not verify the key). Missing scope information does not mean the credential has no permissions.
 
 AWS checks require one unambiguous access key ID and secret pair in the same file; temporary credentials also require `AWS_SESSION_TOKEN` in that file. No ambient AWS credentials are used. Stripe publishable keys and providers without a live adapter are not sent. Checks are sequential and spaced at least 250 ms apart, with a five-second request timeout, no redirects, and no retries. A failed check is reported as not verified, not as proof the key is invalid; live results do not change offline severity or exit-code rules.
 
