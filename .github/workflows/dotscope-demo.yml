@@ -1,0 +1,40 @@
+name: dotscope demo
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/dotscope-demo.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check-credentials:
+    name: Check browser credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Create a synthetic browser credential
+        run: |
+          node --input-type=module <<'JS'
+          import { writeFileSync } from 'node:fs';
+          // Deliberately fake: never replace this fixture with a real key.
+          const key = ['sk', 'test', '000000000000000000001a2b'].join('_');
+          writeFileSync('dotscope-demo.env', `NEXT_PUBLIC_STRIPE_KEY=${key}\n`);
+          JS
+
+      - name: Check credentials with dotscope
+        uses: swstica/dotscope@19cf480282269edb0c30a843a14e4d5ea38b3f84
+        with:
+          path: dotscope-demo.env
+          fail-on: high
