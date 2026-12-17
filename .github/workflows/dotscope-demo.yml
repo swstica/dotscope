@@ -29,7 +29,7 @@ jobs:
           node --input-type=module <<'JS'
           import { writeFileSync } from 'node:fs';
           // Deliberately fake: never replace this fixture with a real key.
-          const key = ['sk', 'test', '000000000000000000001a2b'].join('_');
+          const key = ['pk', 'test', '000000000000000000001a2b'].join('_');
           writeFileSync('dotscope-demo.env', `NEXT_PUBLIC_STRIPE_KEY=${key}\n`);
           JS
 
