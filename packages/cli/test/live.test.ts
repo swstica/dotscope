@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScanReport } from "@dotscope/core";
 import { FAKE } from "../../core/test/fixtures.js";
 import { runCli } from "../src/index.js";
-import { signIdentityRequest } from "../src/live-aws.js";
+import { checkAws, signIdentityRequest } from "../src/live-aws.js";
+import { createLiveRequest } from "../src/live-request.js";
 
 let cwd: string;
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
@@ -54,28 +55,62 @@ describe("opt-in live checks", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(err).toBe("");
     expect(finding(out, "github-classic-pat")?.confidence).toBe("certain");
+    expect(finding(out, "github-classic-pat")).not.toHaveProperty("live");
   });
 
   it.each([
     {
       id: "github-classic-pat", token: FAKE.githubClassicPat(), method: "GET",
+      url: "https://api.github.com/user", data: { login: "synthetic-user", type: "User" },
+      headers: { "X-OAuth-Scopes": "repo, , read:org" }, note: "OAuth scopes: repo, read:org.",
+      live: { provider: "GitHub", identity: "login synthetic-user (User)", scopeAvailability: "reported", scopes: ["repo", "read:org"] },
+    },
+    {
+      id: "github-classic-pat", token: FAKE.githubClassicPat(), method: "GET",
       url: "https://api.github.com/user", data: { login: "synthetic-user" },
-      headers: { "X-OAuth-Scopes": "repo, read:org" }, note: "OAuth scopes: repo, read:org.",
+      note: "login synthetic-user.",
+      live: {
+        provider: "GitHub", identity: "login synthetic-user", scopeAvailability: "unavailable",
+        scopeNote: "Provider did not return X-OAuth-Scopes for this token.",
+      },
+    },
+    {
+      id: "github-classic-pat", token: FAKE.githubClassicPat(), method: "GET",
+      url: "https://api.github.com/user", data: {},
+      headers: { "X-OAuth-Scopes": "" }, note: "accepted by /user.",
+      live: {
+        provider: "GitHub", scopeAvailability: "none", scopes: [],
+        scopeNote: "No OAuth scopes listed in X-OAuth-Scopes.",
+      },
     },
     {
       id: "github-fine-grained-pat", token: FAKE.githubFineGrainedPat(), method: "GET",
       url: "https://api.github.com/user", data: { login: "synthetic-user" },
-      note: "Fine-grained token; repo list and permissions not readable",
+      headers: { "X-OAuth-Scopes": "repo" },
+      note: "Fine-grained personal access token (github_pat_) accepted by /user; login synthetic-user.",
+      live: {
+        provider: "GitHub", identity: "login synthetic-user", scopeAvailability: "unavailable",
+        scopeNote: "GitHub /user does not expose repository list or granular permissions for fine-grained PATs.",
+      },
     },
     {
       id: "stripe-test-restricted", token: FAKE.stripeTestRestricted(), method: "GET",
       url: "https://api.stripe.com/v1/account", data: { id: "acct_SYNTHETIC" },
-      note: "Test mode; Stripe account acct_SYNTHETIC. Restricted-key permissions are not readable",
+      note: "Test mode; Stripe account acct_SYNTHETIC.",
+      live: {
+        provider: "Stripe", identity: "Test mode; Stripe account acct_SYNTHETIC", scopeAvailability: "unavailable",
+        scopeNote: "Stripe /v1/account does not expose granular permissions for restricted keys.",
+      },
     },
     {
       id: "stripe-live-secret", token: FAKE.stripeLiveSecret(), method: "GET",
-      url: "https://api.stripe.com/v1/account", data: { id: "acct_SYNTHETIC" },
-      note: "Live mode; Stripe account acct_SYNTHETIC.",
+      url: "https://api.stripe.com/v1/account",
+      data: { id: "acct_SYNTHETIC", charges_enabled: true, payouts_enabled: false },
+      note: "Live mode; Stripe account acct_SYNTHETIC; charges enabled, payouts disabled.",
+      live: {
+        provider: "Stripe", identity: "Live mode; Stripe account acct_SYNTHETIC", scopeAvailability: "full",
+        scopeNote: "Standard Stripe secret keys carry full account access rather than granular scopes.",
+      },
     },
     {
       id: "slack-bot-token", token: FAKE.slackBotToken(), method: "POST",
@@ -83,11 +118,30 @@ describe("opt-in live checks", () => {
       data: { ok: true, team: "Synthetic Workspace", user: "demo-bot", bot_id: "B000" },
       headers: { "x-oauth-scopes": "commands, chat:write" },
       note: "Workspace: Synthetic Workspace; user: demo-bot; bot: B000. OAuth scopes: commands, chat:write.",
+      live: {
+        provider: "Slack", identity: "Workspace: Synthetic Workspace; user: demo-bot; bot: B000",
+        scopeAvailability: "reported", scopes: ["commands", "chat:write"],
+      },
+    },
+    {
+      id: "slack-bot-token", token: FAKE.slackBotToken(), method: "POST",
+      url: "https://slack.com/api/auth.test",
+      data: { ok: true, team_id: "T000", user_id: "U000", bot_id: "B000" },
+      note: "Workspace: T000; user: U000; bot: B000.",
+      live: {
+        provider: "Slack", identity: "Workspace: T000; user: U000; bot: B000",
+        scopeAvailability: "unavailable", scopeNote: "Slack auth.test did not return X-OAuth-Scopes for this token.",
+      },
     },
     {
       id: "openai-project-key", token: FAKE.openaiProject(), method: "GET",
-      url: "https://api.openai.com/v1/models", data: { object: "list", data: [] },
-      note: "Key accepted by /v1/models. Type from prefix: Project API key",
+      url: "https://api.openai.com/v1/models",
+      data: { object: "list", data: [{ id: "synthetic-model" }, { id: "another-model" }, { id: FAKE.openaiProject() }] },
+      note: "Key accepted by /v1/models (3 models accessible). Type from prefix: Project API key",
+      live: {
+        provider: "OpenAI", scopeAvailability: "unavailable",
+        scopeNote: "OpenAI /v1/models does not expose granular key permissions or project/organization scopes.",
+      },
     },
   ])("checks $id with only the exact allowlisted request", async (sample) => {
     fetchMock.mockResolvedValueOnce(Response.json(sample.data, { headers: sample.headers }));
@@ -105,6 +159,12 @@ describe("opt-in live checks", () => {
     const result = finding(out, sample.id);
     expect(result?.confidence).toBe("verified");
     expect(result?.notes).toContainEqual(expect.stringContaining(sample.note));
+    expect(result?.live).toEqual({
+      ...sample.live,
+      status: "verified",
+      tokenType: result?.keyType,
+      summary: expect.stringContaining(sample.note),
+    });
   });
 
   it("announces the target before calling fetch and reports live mode in the table", async () => {
@@ -122,19 +182,22 @@ describe("opt-in live checks", () => {
     expect(events[0]).toBe("dotscope: live GitHub GET https://api.github.com/user\n");
     expect(events[1]).toBe("fetch");
     expect(events[2]).toContain("live checks enabled");
-    expect(events[2]).toContain("Live verified: OAuth scopes not reported.");
+    expect(events[2]).toContain("Live:      verified: Classic personal access token (ghp_) accepted by /user; login synthetic-user.");
+    expect(events[2]).toContain("Scopes:    Provider did not return X-OAuth-Scopes for this token.");
+    expect(events[2]).not.toContain("Note:      Live verified:");
     expect(exit).toBe(1);
   });
 
   it.each([
-    [200, "verified"],
-    [403, "not-verified"],
-  ])("reports the live outcome for HTTP %i in SARIF without provider data", async (status, outcome) => {
+    [200, "verified", "reported", true],
+    [200, "verified", "unavailable", false],
+    [403, "not-verified", "unknown", true],
+  ])("reports HTTP %i as %s with %s scopes in SARIF without provider data", async (status, outcome, availability, withScopes) => {
     const token = FAKE.githubClassicPat();
     const otherToken = FAKE.twilioAuthToken();
     fetchMock.mockResolvedValueOnce(Response.json(
       { login: "synthetic-user", error: otherToken },
-      { status, headers: { "X-OAuth-Scopes": `repo, ${token}, ${otherToken}` } }
+      { status, headers: withScopes ? { "X-OAuth-Scopes": `synthetic:scope, ${token}, ${otherToken}` } : undefined }
     ));
     const { out, err, exit } = await scan([
       `GH_TOKEN=${token}`,
@@ -143,15 +206,20 @@ describe("opt-in live checks", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(exit).toBe(1);
     expect(err).toContain("live GitHub GET https://api.github.com/user");
-    for (const value of [token, otherToken, "OAuth scopes", "[redacted]", "synthetic-user"]) {
+    for (const value of [token, otherToken, "OAuth scopes", "[redacted]", "synthetic-user", "synthetic:scope"]) {
       expect(out + err).not.toContain(value);
     }
     const { results } = JSON.parse(out).runs[0];
     expect(results).toHaveLength(2);
     expect(results[0]).toMatchObject({
       ruleId: "github-classic-pat",
-      properties: { liveVerification: outcome },
+      properties: { liveVerification: outcome, liveScopeAvailability: availability },
     });
+    if (availability === "unavailable") {
+      expect(results[0].properties.liveScopeLimitation).toBe("Provider did not return X-OAuth-Scopes for this token.");
+    } else {
+      expect(results[0].properties).not.toHaveProperty("liveScopeLimitation");
+    }
     expect(results[1].ruleId).toBe("twilio-auth-token");
     expect(results[1]).not.toHaveProperty("properties");
   });
@@ -164,6 +232,9 @@ describe("opt-in live checks", () => {
     expect(out).toContain(`Authentication or permission refused (HTTP ${status})`);
     expect(out + err).not.toContain(token);
     expect((JSON.parse(out) as ScanReport).findings.map(({ confidence }) => confidence)).toEqual(["certain", "certain"]);
+    expect(finding(out, "github-classic-pat")?.live).toMatchObject({
+      status: "not-verified", scopeAvailability: "unknown",
+    });
     expect(exit).toBe(1);
   });
 
@@ -204,12 +275,32 @@ describe("opt-in live checks", () => {
 
   it("suppresses credentials reflected in successful response fields", async () => {
     const token = FAKE.slackBotToken();
-    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, team: token }, {
+    const otherToken = FAKE.twilioAuthToken();
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, team: token, user: otherToken }, {
       headers: { "x-oauth-scopes": token },
     }));
-    const { out, err } = await scan([`SLACK_TOKEN=${token}`]);
+    const { out, err } = await scan([`SLACK_TOKEN=${token}`, `TWILIO_AUTH_TOKEN=${otherToken}`]);
     expect(out).toContain("Workspace: [redacted]");
+    expect(out).toContain("user: [redacted]");
     expect(out).toContain("OAuth scopes: [redacted]");
+    expect(finding(out, "slack-bot-token")?.live?.scopes).toEqual(["[redacted]"]);
+    expect(out + err).not.toContain(token);
+    expect(out + err).not.toContain(otherToken);
+  });
+
+  it("reports zero accessible models when the OpenAI models list is empty", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: [] }));
+    const { out } = await scan([`OPENAI_API_KEY=${FAKE.openaiProject()}`]);
+    expect(finding(out, "openai-project-key")?.live?.summary).toContain("(0 models accessible)");
+  });
+
+  it("does not emit malformed provider response bodies", async () => {
+    const token = FAKE.githubClassicPat();
+    fetchMock.mockResolvedValueOnce(new Response(token));
+    const { out, err } = await scan([`GH_TOKEN=${token}`]);
+    expect(finding(out, "github-classic-pat")?.live).toMatchObject({
+      status: "not-verified", scopeAvailability: "unknown", summary: "Request or response could not be processed.",
+    });
     expect(out + err).not.toContain(token);
   });
 
@@ -224,6 +315,21 @@ describe("opt-in live checks", () => {
 });
 
 describe("AWS GetCallerIdentity", () => {
+  it("sanitizes the AWS UserId before including it in a live result", async () => {
+    const access = FAKE.awsAccessKeyId();
+    const secret = FAKE.awsSecretKey();
+    fetchMock.mockResolvedValueOnce(new Response(
+      "<GetCallerIdentityResult><Account>000000000000</Account>" +
+      "<Arn>arn:aws:iam::000000000000:root</Arn>" +
+      `<UserId>${secret}</UserId></GetCallerIdentityResult>`
+    ));
+    const safe = vi.fn((value: unknown) => value === secret ? "[redacted]" : String(value));
+    const result = await checkAws(createLiveRequest(vi.fn()), access, secret, undefined, safe);
+    expect(safe).toHaveBeenCalledWith(secret);
+    expect(result.message).toContain("user ID [redacted]");
+    expect(result.message).not.toContain(secret);
+  });
+
   it("checks the complete pair when a grouped AWS secret also has a public alias", async () => {
     const secret = FAKE.awsSecretKey();
     writeFileSync(join(cwd, ".env.local"), `PAYMENT_SETTING=${secret}\n`);
@@ -280,15 +386,18 @@ describe("AWS GetCallerIdentity", () => {
   it.each([
     ["iam", "root", "root"],
     ["iam", "user/synthetic-user", "IAM user"],
+    ["iam", "role/synthetic-role", "IAM role"],
     ["sts", "assumed-role/synthetic-role/synthetic-session", "IAM role"],
   ])("sends only the signed read-only action and reports an %s %s identity", async (service, resource, principal) => {
     const access = service === "sts" ? FAKE.awsStsKeyId() : FAKE.awsAccessKeyId();
     const secret = FAKE.awsSecretKey();
     const session = "FAKELOCALSESSIONONLY";
     const arn = `arn:aws:${service}::000000000000:${resource}`;
+    const userId = service === "sts" ? "SYNTHETIC-ID:synthetic-session" : undefined;
     fetchMock.mockResolvedValueOnce(new Response(
       `<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">` +
       `<GetCallerIdentityResult><Arn>${arn}</Arn><Account>000000000000</Account>` +
+      (userId ? `<UserId>${userId}</UserId>` : "") +
       "</GetCallerIdentityResult></GetCallerIdentityResponse>"
     ));
     const { out, err } = await scan([
@@ -310,7 +419,13 @@ describe("AWS GetCallerIdentity", () => {
     }
     const result = finding(out, service === "sts" ? "aws-sts-access-key-id" : "aws-access-key-id");
     expect(result?.confidence).toBe("verified");
-    expect(result?.notes).toContain(`Live verified: AWS account 000000000000; ${principal} ARN ${arn}. IAM policies are not returned by GetCallerIdentity.`);
+    const identity = `AWS account 000000000000; ${principal} ARN ${arn}`;
+    const summary = `${identity}${userId ? `; user ID ${userId}` : ""}.`;
+    expect(result?.notes).toContain(`Live verified: ${summary}`);
+    expect(result?.live).toMatchObject({
+      status: "verified", provider: "AWS", identity, summary, scopeAvailability: "unavailable",
+      scopeNote: "AWS sts:GetCallerIdentity returns caller identity only and does not expose IAM policies or permissions.",
+    });
   });
 
   it("skips incomplete or ambiguous AWS credentials without calling STS", async () => {
