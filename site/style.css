@@ -58,8 +58,8 @@ h1 span { color: var(--accent); }
 .install > button:hover { background: var(--accent-dark); }
 .install > button > span { margin-left: 13px; }
 .install > button[hidden] { display: none; }
-.copy-status { font: 11px/1.6 var(--mono); color: var(--accent); max-width: 396px; margin: 8px 0 0; }
-.copy-status:empty { display: none; }
+.copy-status { font: 11px/1.6 var(--mono); color: var(--accent); max-width: 396px; margin: 0; }
+.copy-status:not(:empty) { margin-top: 8px; }
 .install-note { color: var(--muted); font: 10px/1.6 var(--mono); margin: 13px 0 26px; }
 .install-note > span { margin: 0 7px; }
 .text-link { color: var(--accent); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 24px; padding: 8px 0; }
