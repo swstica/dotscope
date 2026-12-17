@@ -1,6 +1,17 @@
 const command = document.querySelector("#install-command");
 const button = document.querySelector("#copy-command");
 const status = document.querySelector("#copy-status");
+const footerArt = document.querySelector(".footer-art");
+
+if (footerArt && "IntersectionObserver" in window) {
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.intersectionRatio >= 0.25)) {
+      footerArt.classList.add("is-scanning");
+      observer.unobserve(footerArt);
+    }
+  }, { threshold: 0.25 });
+  observer.observe(footerArt);
+}
 
 if (command && button && status) {
   button.hidden = false;
