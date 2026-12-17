@@ -99,10 +99,11 @@ figcaption { color: var(--muted); font: 9px/1.6 var(--mono); margin-top: 17px; t
 .privacy .privacy-note { font-size: 10px; margin-top: 5px; }
 .privacy > a { margin-left: auto; flex-shrink: 0; padding-top: 2px; }
 .features { padding: 58px 0 64px; }
-.section-heading { position: relative; }
-.section-heading h2 { font-size: 44px; font-weight: 500; line-height: 1.08; letter-spacing: -2px; margin: 0 0 38px; }
+.section-heading { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px 48px; margin-bottom: 38px; }
+.section-heading .eyebrow { flex-basis: 100%; margin-bottom: 0; }
+.section-heading h2 { font-size: 44px; font-weight: 500; line-height: 1.08; letter-spacing: -2px; margin: 0; }
 .section-heading h2 > span { color: var(--accent); }
-.section-description { position: absolute; right: 0; bottom: 4px; font-size: 13px; color: var(--muted); line-height: 1.8; margin: 0; }
+.section-description { font-size: 13px; color: var(--muted); line-height: 1.8; margin: 0 0 4px auto; }
 .feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px; }
 .feature { border-top: 1px solid var(--line); padding-top: 17px; }
 .feature:hover { border-color: var(--accent); }
@@ -156,8 +157,10 @@ figcaption { color: var(--muted); font: 9px/1.6 var(--mono); margin-top: 17px; t
   .privacy h2 { font-size: 18px; line-height: 1.4; }
   .privacy .privacy-note { margin-top: 10px; }
   .features { padding: 38px 0 43px; }
+  .section-heading { display: block; margin-bottom: 30px; }
+  .section-heading .eyebrow { margin-bottom: 21px; }
   .section-heading h2 { font-size: 37px; margin-bottom: 21px; }
-  .section-description { position: static; margin-bottom: 30px; }
+  .section-description { margin: 0; }
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 24px; }
   .feature h3 { font-size: 14px; }
   .site-footer { align-items: flex-start; padding: 25px 0; }
