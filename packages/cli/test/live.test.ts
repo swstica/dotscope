@@ -2,11 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ScanReport } from "@dotscope/core";
+import { scanFiles, type ScanReport } from "@dotscope/core";
 import { FAKE } from "../../core/test/fixtures.js";
+import { formatJson, formatTable } from "../src/format.js";
 import { runCli } from "../src/index.js";
 import { checkAws, signIdentityRequest } from "../src/live-aws.js";
 import { createLiveRequest } from "../src/live-request.js";
+import { verifyFindings } from "../src/live.js";
 
 let cwd: string;
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
@@ -315,6 +317,40 @@ describe("opt-in live checks", () => {
 });
 
 describe("AWS GetCallerIdentity", () => {
+  it("renders Live once in the table while retaining paired credential notes", async () => {
+    const inputs = [{
+      file: ".env",
+      content: `AWS_ACCESS_KEY_ID=${FAKE.awsAccessKeyId()}\nAWS_SECRET_ACCESS_KEY=${FAKE.awsSecretKey()}\n`,
+    }];
+    const report = scanFiles(inputs);
+    fetchMock.mockResolvedValueOnce(new Response(
+      "<GetCallerIdentityResult><Account>000000000000</Account>" +
+      "<Arn>arn:aws:iam::000000000000:root</Arn></GetCallerIdentityResult>"
+    ));
+    await verifyFindings(report, inputs, vi.fn());
+
+    const json = formatJson(report);
+    const pairNote = "Paired credentials found on lines 1 and 2.";
+    const summary = "AWS account 000000000000; root ARN arn:aws:iam::000000000000:root.";
+    expect(finding(json, "aws-access-key-id")?.notes).toEqual(expect.arrayContaining([
+      pairNote,
+      `Live verified: ${summary}`,
+    ]));
+
+    const expectTable = (result: ScanReport, displaySummary: string) => {
+      const table = formatTable(result, { color: false, live: true });
+      expect(table.match(/^   Live:/gm)).toHaveLength(1);
+      expect(table).toContain(`Live:      verified: ${displaySummary}`);
+      expect(table).toContain(`Note:      ${pairNote}`);
+      expect(table).not.toContain("Note:      Live verified:");
+    };
+
+    expectTable(JSON.parse(json), summary);
+    const live = report.findings[0]!.live!;
+    live.summary = "Updated identity summary.";
+    expectTable(report, live.summary);
+  });
+
   it("sanitizes the AWS UserId before including it in a live result", async () => {
     const access = FAKE.awsAccessKeyId();
     const secret = FAKE.awsSecretKey();

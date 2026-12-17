@@ -1,4 +1,4 @@
-import { parseEnv, PROVIDER_RULES, type EnvEntry, type Finding, type ScanFileInput, type ScanReport } from "@dotscope/core";
+import { parseEnv, PROVIDER_RULES, type EnvEntry, type Finding, type LiveVerification, type ScanFileInput, type ScanReport } from "@dotscope/core";
 import { checkAws } from "./live-aws.js";
 import { createLiveRequest, unverified, type LiveProvider, type LiveRequest, type LiveResult } from "./live-request.js";
 
@@ -15,6 +15,16 @@ const OPENAI_RULES = new Set([
 const AWS_RULES = new Set(["aws-access-key-id", "aws-sts-access-key-id", "aws-secret-access-key"]);
 const AWS_PAIR_RULES = PROVIDER_RULES.filter((rule) => AWS_RULES.has(rule.id));
 const MAX_FIELD_LENGTH = 4096;
+const recordedLiveNotes = new WeakMap<Finding, string>();
+
+export function formatLiveNote(live: LiveVerification): string {
+  return `Live ${live.status === "verified" ? "verified" : "not verified"}: ${live.summary}`;
+}
+
+export function isLiveNote(finding: Finding, note: string): boolean {
+  return recordedLiveNotes.get(finding) === note ||
+    (finding.live !== undefined && note === formatLiveNote(finding.live));
+}
 
 function providerFor(id: string): LiveProvider | undefined {
   if (GITHUB_RULES.has(id)) return "GitHub";
@@ -235,6 +245,8 @@ export async function verifyFindings(
       summary: result.message,
     };
     if (result.verified) finding.confidence = "verified";
-    (finding.notes ??= []).push(`Live ${result.verified ? "verified" : "not verified"}: ${result.message}`);
+    const note = formatLiveNote(finding.live);
+    (finding.notes ??= []).push(note);
+    recordedLiveNotes.set(finding, note);
   }
 }
