@@ -1,13 +1,13 @@
 :root {
   color-scheme: light;
-  --background: #faf8f5;
-  --text: #292326;
-  --muted: #706568;
-  --accent: #b32945;
-  --accent-dark: #912039;
-  --line: #ded5d4;
-  --surface: #fffdfb;
-  --tint: #f2e8e7;
+  --background: #fcfbf9;
+  --text: #252525;
+  --muted: #676463;
+  --accent: #c52b30;
+  --accent-dark: #a11f24;
+  --line: #dedbd7;
+  --surface: #ffffff;
+  --tint: #f0eeeb;
   --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   color: var(--text);
@@ -65,32 +65,32 @@ h1 span { color: var(--accent); }
 .text-link { color: var(--accent); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 24px; padding: 8px 0; }
 .text-link:hover { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 5px; }
 .terminal-preview { margin: 0; min-width: 0; }
-.terminal { color: #f7edef; background: #2d1c23; border: 1px solid #4c2b36; box-shadow: 8px 8px 0 var(--tint); font: 11px/1.6 var(--mono); }
-.terminal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 22px; border-bottom: 1px solid #543440; color: #ddc3cb; font-size: 10px; }
+.terminal { color: var(--text); background: var(--surface); border: 1px solid var(--line); box-shadow: 8px 8px 0 var(--tint); font: 11px/1.6 var(--mono); }
+.terminal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 22px; border-bottom: 1px solid var(--line); color: var(--muted); background: #f6f5f3; font-size: 10px; }
 .terminal-file { letter-spacing: .3px; }
 .terminal-local { font-size: 9px; }
-.terminal-local > span { color: #eb8fa2; margin-right: 5px; }
+.terminal-local > span { color: var(--accent); margin-right: 5px; }
 .terminal-body { padding: 23px 25px 18px; }
 .terminal-body p { margin: 0; }
 .terminal-command { margin-bottom: 18px !important; }
-.terminal-command .prompt { color: #eb8fa2; margin-right: 6px; }
+.terminal-command .prompt { color: var(--accent); margin-right: 6px; }
 .terminal-heading { font-weight: 600; font-size: 12px; margin-bottom: 5px !important; }
-.terminal-muted { color: #c3aab3; font-size: 10px; }
-.terminal-summary { border-top: 1px solid #543440; border-bottom: 1px solid #543440; padding: 10px 0; margin-top: 16px !important; font-size: 10px; }
+.terminal-muted { color: var(--muted); font-size: 10px; }
+.terminal-summary { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0; margin-top: 16px !important; font-size: 10px; }
 .terminal-summary > span { margin: 0 7px; }
-.finding { padding: 16px 0; border-bottom: 1px solid #543440; }
+.finding { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .finding-title { display: flex; align-items: center; gap: 11px; font-size: 10px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
 .badge { display: inline-flex; justify-content: center; flex-shrink: 0; min-width: 65px; padding: 1px 5px; font-size: 9px; font-weight: 400; letter-spacing: .3px; }
-.critical { background: #b32945; color: #fff9fa; }
-.high { background: #5b303e; color: #f7bdcb; }
-.info { background: #47363e; color: #e3d7dc; }
+.critical { background: var(--accent); color: var(--surface); }
+.high { background: #efedeb; color: #4d4947; }
+.info { background: #efedeb; color: #4d4947; }
 .finding .terminal-muted { margin-bottom: 8px; }
-.safe-scope { color: #efb0c0; margin-top: 7px !important; }
-.safe-scope > span:first-child { margin-right: 5px; }
+.safe-scope { color: #4d4947; margin-top: 7px !important; }
+.safe-scope > span:first-child { margin-right: 5px; color: var(--accent); }
 .scope-indent { padding-left: 16px; }
 .publishable { border-bottom: 0; }
-.terminal-footer { border-top: 1px dashed #65404e; padding-top: 12px; color: #c3aab3; font-size: 9px; }
-.terminal-footer > span { color: #efb0c0; margin-right: 6px; }
+.terminal-footer { border-top: 1px dashed var(--line); padding-top: 12px; color: var(--muted); font-size: 9px; }
+.terminal-footer > span { color: var(--accent); margin-right: 6px; }
 figcaption { color: var(--muted); font: 9px/1.6 var(--mono); margin-top: 17px; text-align: right; }
 .privacy { display: flex; align-items: flex-start; gap: 22px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 31px 0; }
 .privacy-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; color: var(--accent); background: var(--tint); border-radius: 50%; font-size: 29px; }
